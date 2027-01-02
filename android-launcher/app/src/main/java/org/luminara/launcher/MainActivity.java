@@ -1,15 +1,24 @@
 package org.luminara.launcher;
 
+import android.animation.TimeInterpolator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.ActivityOptions;
+import android.app.Dialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Insets;
+import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -24,713 +33,1821 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
-import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputMethodManager;
+import android.view.ViewOutlineProvider;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Luminara Launcher (phase 1 : APK installable sur une ROM Android type
- * Evolution X / LineageOS pour Pixel 9 Pro caiman).
+ * Luminara Launcher — APK autonome, style iOS 27 / Liquid Glass,
+ * optimise pour Evolution X (Android 16).
  *
- * Design original "Lumen Glass" : degrade sombre, cartes translucides,
- * pastilles verre. Aucun asset repris d'une autre interface.
+ * Philosophie : aucune dependance, aucun asset bitmap, tout est dessine par
+ * les primitives natives d'Android.
  *
- * Limites connues en APK classique :
- * - le vrai centre de controle systeme et l'ecran de verrouillage vivent
- *   dans SystemUI : ici ce sont des panneaux internes au launcher.
- * - la navigation gestuelle "recents" (QuickStep) n'est pas reproduite :
- *   pour la ROM integree, partir d'un fork Launcher3/QuickStep.
+ *   - verre : {@link GlassView} (flou d'arriere-plan RenderNode + reflets) ;
+ *   - animations : interpolateurs ressort ({@link Easing}) executes par le
+ *     RenderThread du framework + animations de fenetres natives declarees
+ *     dans le theme (ouverture/fermeture d'app facon iOS) ;
+ *   - gestes : glissement vertical natif (centre de controle / app library),
+ *     pagination horizontale, retour predictif du framework.
+ *
+ * Les applis installees sont listees dynamiquement : rien n'est code en dur.
  */
 public class MainActivity extends Activity {
 
-    private static final int COL_TEXT = Color.WHITE;
-    private static final int COL_DIM = Color.argb(210, 196, 190, 220);
-    private static final int COL_GLASS = Color.argb(52, 255, 255, 255);
-    private static final int COL_GLASS_STRONG = Color.argb(235, 30, 24, 58);
-    private static final int COL_ACCENT = Color.rgb(126, 134, 255);
-    private static final int COL_RED = Color.rgb(232, 84, 84);
+    // ------------------------------------------------------------------
+    // constantes visuelles
+    // ------------------------------------------------------------------
+    private static final int C_TEXT = 0xFFFFFFFF;
+    private static final int C_DIM = 0xCCE9E7F6;
+    private static final int C_SUB = 0x99E9E7F6;
+    private static final int C_GLASS = 0x2BFFFFFF;
+    private static final int C_GLASS_SOFT = 0x1AFFFFFF;
+    private static final int C_ACCENT = 0xFF0A84FF;
+    private static final int C_GREEN = 0xFF32D74B;
+    private static final int C_ORANGE = 0xFFFF9F0A;
+    private static final int C_RED = 0xFFFF453A;
+    private static final int C_PURPLE = 0xFFBF5AF2;
+    private static final int C_DARK_SHEET = 0xE6140F2B;
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final List<View> appTiles = new ArrayList<>();
-    private final List<String> appLabels = new ArrayList<>();
+    private static final float BLUR_SOFT = 20f;
+    private static final float BLUR_CARD = 18f;
+    private static final float BLUR_PANEL = 28f;
 
-    private TextView clockBig;
-    private TextView dateText;
-    private TextView clockSmall;
-    private TextView lockClock;
+    private static final int GRID_COLS = 4;
+    private static final int GRID_ROWS = 5;
+    private static final int LIB_ROWS = 5;
+
+    private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+    private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+
+    // ------------------------------------------------------------------
+    // etat
+    // ------------------------------------------------------------------
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final List<AppEntry> allApps = new ArrayList<>();
+
+    private int insetTop = 0;
+    private int insetBottom = 0;
+
+    private AuroraWallpaper wallpaper;
+    private AuroraWallpaper lockAurora;
+
+    private HomeSurface home;
+    /** conteneur de tout le contenu de l'accueil : anime a l'ouverture/fermeture d'app. */
+    private View homeContent;
+    private boolean launchedFromHome = false;
+    private LinearLayout statusRow;
+    private LinearLayout homePagerTrack;
+    private Pager homePager;
+    private LinearLayout indicators;
+    private View dockBar;
+    private TextView statusBattery;
+    private ImageView statusBatteryIcon;
+    private TextView widgetDay;
+    private TextView widgetDate;
+    private TextView widgetBattery;
+    private TextView widgetMusic;
+
+    private FrameLayout lockLayer;
+    private LinearLayout lockContent;
+    private TextView lockTime;
     private TextView lockDate;
-    private LinearLayout gridBox;
-    private FrameLayout controlPanel;
-    private FrameLayout lockOverlay;
+    private TextView lockBattery;
 
-    private TextView tileTorch;
-    private TextView tileWifi;
-    private TextView tileBluetooth;
-    private TextView tileAirplane;
-    private TextView tileRotation;
+    private FrameLayout libraryLayer;
+    private LinearLayout libraryContent;
+    private LinearLayout libraryTrack;
+    private Pager libraryPager;
+    private LinearLayout libraryIndicators;
+    private EditText librarySearch;
+    private final Runnable libraryRebuild = this::rebuildLibraryFromSearch;
+
+    private FrameLayout ccLayer;
+    private View ccScrim;
+    private LinearLayout ccPanel;
+    private LinearLayout ccInner;
     private SeekBar brightnessSeek;
     private SeekBar volumeSeek;
 
+    private Toggle twWifi;
+    private Toggle twBluetooth;
+    private Toggle twAirplane;
+    private Toggle twTorch;
+    private Toggle twRotation;
+    private Toggle twDnd;
+
+    private final List<BackdropView> ccBackdrops = new ArrayList<>();
+    private final List<BackdropView> libraryBackdrops = new ArrayList<>();
+
+    private float ccProgress = 0f;
+    private float libProgress = 0f;
+    private boolean torchOn = false;
+    private int pageCount = 1;
+
     private CameraManager cameraManager;
     private AudioManager audioManager;
-    private boolean torchOn = false;
-    private float lockStartY = 0f;
 
-    private final Runnable clockRunnable = new Runnable() {
+    // typographies (mises en cache)
+    private static final Typeface TF_REG = Typeface.create("sans-serif", Typeface.NORMAL);
+    private static final Typeface TF_MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    private static final Typeface TF_LIGHT = Typeface.create("sans-serif-light", Typeface.NORMAL);
+
+    private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
-            updateClock();
-            handler.postDelayed(this, 20000L);
+            updateClocks();
+            refreshToggleStates();
+            ui.postDelayed(this, 15000L);
         }
     };
 
-    // ============================================================
+    private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            updateBattery(intent);
+        }
+    };
+
+    // ==================================================================
     // cycle de vie
-    // ============================================================
+    // ==================================================================
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         cameraManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        setupWindow();
         setContentView(buildRoot());
+        if (Build.VERSION.SDK_INT >= 33) {
+            // retour predictif : le framework anime le geste, on decide de l'action
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    () -> handleBack());
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            // API moderne qui remplace overridePendingTransition : s'applique a
+            // l'ouverture de NOTRE fenetre (retour a l'accueil), compatible
+            // avec les transitions du systeme.
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN,
+                    R.anim.ios_open_enter, R.anim.ios_open_exit);
+        }
         loadApps();
-        updateClock();
-        syncControlState();
-        handler.postDelayed(clockRunnable, 20000L);
+        updateClocks();
+        ui.postDelayed(ticker, 15000L);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        updateClock();
-        syncControlState();
+        if (launchedFromHome) {
+            // on revient d'une application : l'accueil revient au premier plan,
+            // anime par nos propres RenderNodes (aucune dependance au systeme)
+            launchedFromHome = false;
+            playHomeEnter();
+        }
+        if (wallpaper != null) {
+            wallpaper.startBreathing();
+        }
+        IntentFilter f = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(batteryReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(batteryReceiver, f);
+        }
+        updateClocks();
+        refreshToggleStates();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (wallpaper != null) {
+            wallpaper.stopBreathing();
+        }
+        try {
+            unregisterReceiver(batteryReceiver);
+        } catch (IllegalArgumentException ignored) {
+            // deja desenregistre
+        }
     }
 
     @Override
     protected void onDestroy() {
-        handler.removeCallbacks(clockRunnable);
+        ui.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
-    // ============================================================
-    // construction de l'interface
-    // ============================================================
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // retour a l'accueil : on referme tout
+        closeOverlaysImmediate();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        // a l'accueil, "retour" ne ferme jamais le launcher (comportement iOS)
+        handleBack();
+    }
+
+    private boolean handleBack() {
+        if (ccProgress > 0.01f) {
+            animateControl(false);
+            return true;
+        }
+        if (libProgress > 0.01f) {
+            animateLibrary(false);
+            return true;
+        }
+        return false;
+    }
+
+    private void setupWindow() {
+        Window w = getWindow();
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        w.setDecorFitsSystemWindows(false);
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        if (Build.VERSION.SDK_INT >= 29) {
+            w.setNavigationBarContrastEnforced(false);
+            w.setStatusBarContrastEnforced(false);
+        }
+        // barre d'etat masquee : le launcher dessine la sienne, facon iOS
+        WindowInsetsController c = w.getInsetsController();
+        if (c != null) {
+            c.hide(WindowInsets.Type.statusBars());
+            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        }
+    }
+
+    // ==================================================================
+    // construction de l'arbre de vues
+    // ==================================================================
     private View buildRoot() {
         FrameLayout root = new FrameLayout(this);
-        root.setBackground(gradientBg());
 
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(22), dp(18), dp(22), dp(14));
-        root.addView(content, match());
+        wallpaper = new AuroraWallpaper(this);
+        root.addView(wallpaper, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        content.addView(buildTopBar());
-        content.addView(buildClockBlock());
+        home = new HomeSurface(this);
+        root.addView(home, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        EditText search = buildSearch();
-        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        searchLp.topMargin = dp(16);
-        content.addView(search, searchLp);
+        lockLayer = buildLockScreen();
+        root.addView(lockLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        ScrollView scroll = new ScrollView(this);
-        gridBox = new LinearLayout(this);
-        gridBox.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(gridBox, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        scrollLp.topMargin = dp(18);
-        content.addView(scroll, scrollLp);
+        libraryLayer = buildLibrary();
+        root.addView(libraryLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        LinearLayout dock = buildDock();
-        LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dockLp.topMargin = dp(10);
-        content.addView(dock, dockLp);
+        ccLayer = buildControlCenter();
+        root.addView(ccLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        controlPanel = buildControlPanel();
-        root.addView(controlPanel, match());
+        collectBackdrops(ccLayer, ccBackdrops);
+        collectBackdrops(libraryLayer, libraryBackdrops);
 
-        lockOverlay = buildLockOverlay();
-        root.addView(lockOverlay, match());
+        buildHomeContent();
 
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            insetTop = bars.top;
+            insetBottom = bars.bottom;
+            applyInsets();
+            return WindowInsets.CONSUMED;
+        });
+        root.requestApplyInsets();
         return root;
     }
 
-    private View buildTopBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
+    private void applyInsets() {
+        if (statusRow != null) {
+            statusRow.setPadding(dp(22), insetTop + dp(6), dp(22), 0);
+        }
+        if (dockBar != null) {
+            ViewGroup.LayoutParams lp = dockBar.getLayoutParams();
+            if (lp instanceof LinearLayout.LayoutParams) {
+                ((LinearLayout.LayoutParams) lp).bottomMargin = dp(6) + insetBottom;
+                dockBar.setLayoutParams(lp);
+            }
+        }
+        if (lockContent != null) {
+            lockContent.setPadding(dp(22), insetTop + dp(28), dp(22), dp(28) + insetBottom);
+        }
+        if (libraryContent != null) {
+            libraryContent.setPadding(dp(18), insetTop + dp(16), dp(18), dp(14) + insetBottom);
+        }
+        if (ccInner != null) {
+            ccInner.setPadding(dp(16), insetTop + dp(14), dp(16), dp(16) + insetBottom);
+        }
+    }
 
-        clockSmall = label("--:--", 16, COL_TEXT, true);
-        bar.addView(clockSmall);
+    // ------------------------------------------------------------------
+    // ACCUEIL
+    // ------------------------------------------------------------------
+    private void buildHomeContent() {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setClipChildren(false);
+        homeContent = column;
+        home.addView(column, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        // --- barre d'etat iOS (heure a gauche, icones a droite)
+        statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusRow.setPadding(dp(6), dp(6), dp(6), dp(6));
+
+        TextView statusTime = text("", 15.5f, C_TEXT, TF_MED, Typeface.BOLD);
+        statusRow.addView(statusTime);
+        statusTime.setTag("status-time");
 
         View spacer = new View(this);
-        bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        statusRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        TextView ccButton = pillButton("Centre de controle", COL_GLASS, COL_TEXT);
-        ccButton.setOnClickListener(v -> showControl());
-        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ccLp.rightMargin = dp(10);
-        bar.addView(ccButton, ccLp);
+        ImageView signal = icon(R.drawable.ic_signal, 15);
+        statusRow.addView(signal, glyphLp(15, 8));
+        ImageView wifi = icon(R.drawable.ic_wifi, 15);
+        statusRow.addView(wifi, glyphLp(15, 8));
+        statusBattery = text("100 %", 13.5f, C_TEXT, TF_MED, Typeface.NORMAL);
+        statusBatteryIcon = icon(R.drawable.ic_battery, 16);
+        statusRow.addView(statusBatteryIcon, glyphLp(16, 5));
+        statusRow.addView(statusBattery);
 
-        TextView lockButton = pillButton("Verrouiller", COL_GLASS, COL_TEXT);
-        lockButton.setOnClickListener(v -> showLock());
-        bar.addView(lockButton);
-        return bar;
-    }
+        column.addView(statusRow, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-    private View buildClockBlock() {
-        LinearLayout block = new LinearLayout(this);
-        block.setOrientation(LinearLayout.VERTICAL);
-        block.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout.LayoutParams blockLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blockLp.topMargin = dp(26);
-        block.setLayoutParams(blockLp);
+        // --- widget "Aujourd'hui" (donnees reelles)
+        column.addView(buildTodayWidget(), topMargin(10));
 
-        dateText = label("", 17, COL_DIM, false);
-        dateText.setGravity(Gravity.CENTER);
-        block.addView(dateText);
-
-        clockBig = label("--:--", 64, COL_TEXT, true);
-        clockBig.setGravity(Gravity.CENTER);
-        block.addView(clockBig);
-        return block;
-    }
-
-    private EditText buildSearch() {
-        EditText search = new EditText(this);
-        search.setHint("Rechercher une application");
-        search.setSingleLine(true);
-        search.setTextSize(16);
-        search.setTextColor(COL_TEXT);
-        search.setHintTextColor(Color.argb(170, 196, 190, 220));
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        search.setBackground(roundRect(COL_GLASS, dp(22)));
-        search.setPadding(dp(18), dp(12), dp(18), dp(12));
-        search.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                InputMethodManager imm = (InputMethodManager)
-                        getSystemService(Context.INPUT_METHOD_SERVICE);
-                if (imm != null) {
-                    imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
-                }
-                return true;
+        // --- grille paginee
+        homePager = new Pager(this);
+        homePagerTrack = new LinearLayout(this);
+        homePagerTrack.setOrientation(LinearLayout.HORIZONTAL);
+        homePagerTrack.setClipChildren(false);
+        homePager.addView(homePagerTrack, new FrameLayout.LayoutParams(MATCH, MATCH));
+        homePager.setTrack(homePagerTrack);
+        homePager.setListener((page, offsetPx) -> {
+            // parallaxe discret du fond : profondeur facon iOS, sans bord visible
+            if (wallpaper != null) {
+                float pageOffset = offsetPx / Math.max(1f, widthPx());
+                wallpaper.setScaleX(1.08f);
+                wallpaper.setScaleY(1.08f);
+                wallpaper.setPivotX(widthPx() * 0.5f);
+                wallpaper.setPivotY(getWindowHeightPx() * 0.5f);
+                wallpaper.setTranslationX(-pageOffset * widthPx() * 0.02f);
             }
-            return false;
+            updateIndicators(offsetPx);
         });
-        search.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
-                filterApps(s.toString());
-            }
-            @Override public void afterTextChanged(android.text.Editable s) { }
-        });
-        return search;
+        LinearLayout.LayoutParams pagerLp = new LinearLayout.LayoutParams(MATCH, 0, 1f);
+        pagerLp.topMargin = dp(12);
+        column.addView(homePager, pagerLp);
+
+        // --- pastilles de page
+        indicators = new LinearLayout(this);
+        indicators.setOrientation(LinearLayout.HORIZONTAL);
+        indicators.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams indLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        indLp.topMargin = dp(8);
+        column.addView(indicators, indLp);
+
+        // --- dock de verre
+        dockBar = buildDock();
+        LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        dockLp.topMargin = dp(8);
+        column.addView(dockBar, dockLp);
     }
 
-    private LinearLayout buildDock() {
-        LinearLayout dock = new LinearLayout(this);
-        dock.setOrientation(LinearLayout.HORIZONTAL);
-        dock.setBackground(roundRect(Color.argb(38, 255, 255, 255), dp(30)));
-        dock.setPadding(dp(10), dp(10), dp(10), dp(8));
+    private View buildTodayWidget() {
+        FrameLayout card = glassBox(30f, 0x26FFFFFF, BLUR_CARD);
+        card.setPadding(dp(18), dp(14), dp(16), dp(14));
 
-        PackageManager pm = getPackageManager();
-        Intent dial = new Intent(Intent.ACTION_DIAL);
-        Intent messages = new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_APP_MESSAGING);
-        Intent gallery = new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_APP_GALLERY);
-        Intent settings = new Intent(Settings.ACTION_SETTINGS);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(row, new FrameLayout.LayoutParams(MATCH, WRAP));
 
-        addDockItem(dock, "Telephone", iconForIntent(dial), v -> launchIntent(dial));
-        addDockItem(dock, "Messages", iconForIntent(messages), v -> launchIntent(messages));
-        addDockItem(dock, "Photos", iconForIntent(gallery), v -> launchIntent(gallery));
-        addDockItem(dock, "Reglages", iconForIntent(settings), v -> launchIntent(settings));
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        row.addView(left, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        widgetDay = text("", 12f, C_SUB, TF_MED, Typeface.BOLD);
+        widgetDay.setAllCaps(true);
+        widgetDay.setLetterSpacing(0.06f);
+        left.addView(widgetDay);
+
+        widgetDate = text("", 26f, C_TEXT, TF_REG, Typeface.NORMAL);
+        widgetDate.setLetterSpacing(-0.01f);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        dlp.topMargin = dp(2);
+        left.addView(widgetDate, dlp);
+
+        widgetMusic = text("", 12f, C_SUB, TF_REG, Typeface.NORMAL);
+        left.addView(widgetMusic, topMargin(4));
+
+        widgetBattery = text("", 13f, C_TEXT, TF_MED, Typeface.BOLD);
+        widgetBattery.setGravity(Gravity.CENTER);
+        widgetBattery.setBackground(roundRect(0x33FFFFFF, dp(18), 0x33FFFFFF));
+        widgetBattery.setPadding(dp(12), dp(6), dp(12), dp(6));
+        row.addView(widgetBattery);
+
+        card.setClickable(true);
+        card.setOnClickListener(v -> animateControl(true));
+        return card;
+    }
+
+    private View buildDock() {
+        FrameLayout dock = glassBox(34f, 0x33FFFFFF, 26f);
+        dock.setPadding(dp(8), dp(10), dp(8), dp(10));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        dock.addView(row, new FrameLayout.LayoutParams(MATCH, WRAP));
+
+        AppEntry phone = resolve(new Intent(Intent.ACTION_DIAL), "Téléphone", R.drawable.ic_signal, C_GREEN);
+        AppEntry messages = resolve(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_APP_MESSAGING), "Messages", R.drawable.ic_search, C_GREEN);
+        AppEntry browser = resolve(new Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://duckduckgo.com")), "Navigateur", R.drawable.ic_cloud_sun, C_ACCENT);
+        AppEntry camera = resolve(new Intent("android.media.action.STILL_IMAGE_CAMERA"),
+                "Appareil photo", R.drawable.ic_camera, C_DIM);
+
+        addDockIcon(row, phone);
+        addDockIcon(row, messages);
+        addDockIcon(row, browser);
+        addDockIcon(row, camera);
         return dock;
     }
 
-    private void addDockItem(LinearLayout dock, String title, Drawable icon,
-                             View.OnClickListener click) {
-        View tile = makeTile(icon, title, click);
-        dock.addView(tile, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    private void addDockIcon(LinearLayout row, final AppEntry entry) {
+        FrameLayout slot = new FrameLayout(this);
+        row.addView(slot, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        View tile = iconTile(entry, 56);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(60), dp(60));
+        lp.gravity = Gravity.CENTER;
+        slot.addView(tile, lp);
+
+        attachPress(tile, () -> launch(entry));
+        tile.setOnLongClickListener(v -> {
+            Easing.release(tile);
+            showAppMenu(entry);
+            return true;
+        });
     }
 
-    // ---- tuile d'application (icone verre + libelle) ----
-    private View makeTile(Drawable icon, String title, View.OnClickListener click) {
-        LinearLayout tile = new LinearLayout(this);
-        tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setGravity(Gravity.CENTER_HORIZONTAL);
-        tile.setPadding(dp(4), dp(6), dp(4), dp(6));
-        tile.setClickable(true);
-        tile.setFocusable(true);
-        tile.setOnClickListener(click);
+    // ------------------------------------------------------------------
+    // APP LIBRARY (toutes les apps, recherche, pagination)
+    // ------------------------------------------------------------------
+    private FrameLayout buildLibrary() {
+        FrameLayout layer = new FrameLayout(this);
+        layer.setVisibility(View.GONE);
 
-        FrameLayout iconBox = new FrameLayout(this);
-        iconBox.setBackground(oval(COL_GLASS));
-        int iconSize = dp(58);
-        iconBox.setLayoutParams(new LinearLayout.LayoutParams(iconSize, iconSize));
-        if (icon != null) {
-            ImageView img = new ImageView(this);
-            img.setImageDrawable(icon);
-            img.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int pad = dp(11);
-            img.setPadding(pad, pad, pad, pad);
-            iconBox.addView(img, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        } else {
-            TextView letter = label(title.substring(0, 1).toUpperCase(Locale.FRENCH),
-                    24, COL_TEXT, true);
-            letter.setGravity(Gravity.CENTER);
-            iconBox.addView(letter, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // verre plein ecran : le fond floute par le GPU + une teinte profonde
+        if (wallpaper != null) {
+            layer.addView(new BackdropView(this, wallpaper,
+                            dp(BLUR_PANEL + 12f), 0f),
+                    new FrameLayout.LayoutParams(MATCH, MATCH));
         }
-        tile.addView(iconBox);
+        GlassView glass = new GlassView(this);
+        glass.radius(0f).tint(0xCC0B0818);
+        layer.addView(glass, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        TextView name = label(title, 11, COL_TEXT, false);
-        name.setMaxLines(1);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        name.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nameLp.topMargin = dp(5);
-        tile.addView(name, nameLp);
-        return tile;
+        libraryContent = new LinearLayout(this);
+        libraryContent.setOrientation(LinearLayout.VERTICAL);
+        layer.addView(libraryContent, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        // recherche
+        FrameLayout searchWrap = glassBox(22f, 0x26FFFFFF, BLUR_SOFT);
+        searchWrap.setPadding(dp(14), 0, dp(14), 0);
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchWrap.addView(searchRow, new FrameLayout.LayoutParams(MATCH, WRAP));
+        ImageView sIcon = icon(R.drawable.ic_search, 17);
+        searchRow.addView(sIcon);
+        librarySearch = new EditText(this);
+        librarySearch.setHint("Rechercher");
+        librarySearch.setSingleLine(true);
+        librarySearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        librarySearch.setTextColor(C_TEXT);
+        librarySearch.setHintTextColor(0x80E9E7F6);
+        librarySearch.setBackground(null);
+        librarySearch.setPadding(dp(10), dp(12), dp(4), dp(12));
+        librarySearch.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+                ui.removeCallbacks(libraryRebuild);
+                ui.postDelayed(libraryRebuild, 140L);
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+            }
+        });
+        searchRow.addView(librarySearch, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        libraryContent.addView(searchWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // grille paginee
+        libraryPager = new Pager(this);
+        libraryTrack = new LinearLayout(this);
+        libraryTrack.setOrientation(LinearLayout.HORIZONTAL);
+        libraryTrack.setClipChildren(false);
+        libraryPager.addView(libraryTrack, new FrameLayout.LayoutParams(MATCH, MATCH));
+        libraryPager.setTrack(libraryTrack);
+        libraryPager.setListener((page, offsetPx) -> updateLibraryIndicators(offsetPx));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, 0, 1f);
+        lp.topMargin = dp(14);
+        libraryContent.addView(libraryPager, lp);
+
+        libraryIndicators = new LinearLayout(this);
+        libraryIndicators.setOrientation(LinearLayout.HORIZONTAL);
+        libraryIndicators.setGravity(Gravity.CENTER);
+        libraryContent.addView(libraryIndicators, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        return layer;
     }
 
-    // ============================================================
-    // centre de controle (panneau interne au launcher)
-    // ============================================================
-    private FrameLayout buildControlPanel() {
-        FrameLayout overlay = new FrameLayout(this);
-        overlay.setVisibility(View.GONE);
-        overlay.setOnClickListener(v -> hideControl());
+    private void rebuildLibraryFromSearch() {
+        String q = librarySearch == null ? "" : librarySearch.getText().toString()
+                .trim().toLowerCase(Locale.FRENCH);
+        List<AppEntry> src = new ArrayList<>();
+        for (AppEntry e : allApps) {
+            if (q.isEmpty() || e.label.toLowerCase(Locale.FRENCH).contains(q)) {
+                src.add(e);
+            }
+        }
+        buildLibraryPages(src, false);
+    }
 
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(roundRect(COL_GLASS_STRONG, dp(34)));
-        panel.setPadding(dp(20), dp(18), dp(20), dp(18));
-        panel.setOnClickListener(v -> { /* absorbe les clics */ });
-        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        panelLp.setMargins(dp(14), dp(52), dp(14), 0);
-        overlay.addView(panel, panelLp);
+    private void buildLibraryPages(List<AppEntry> src, boolean withHeaders) {
+        libraryTrack.removeAllViews();
+        int per = GRID_COLS * LIB_ROWS;
+        int count = Math.max(1, (src.size() + per - 1) / per);
+        for (int p = 0; p < count; p++) {
+            LinearLayout page = new LinearLayout(this);
+            page.setOrientation(LinearLayout.VERTICAL);
+            for (int r = 0; r < LIB_ROWS; r++) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setClipChildren(false);
+                for (int c = 0; c < GRID_COLS; c++) {
+                    int idx = p * per + r * GRID_COLS + c;
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+                    if (idx < src.size()) {
+                        View tile = appCell(src.get(idx), 54);
+                        row.addView(tile, lp);
+                    } else {
+                        row.addView(new View(this), lp);
+                    }
+                }
+                page.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
+            }
+            libraryTrack.addView(page, new LinearLayout.LayoutParams(widthPx(), MATCH));
+        }
+        libraryPager.setPageCount(count);
+        buildIndicatorDots(libraryIndicators, count, 0);
+    }
 
-        LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView title = label("Centre de controle", 22, COL_TEXT, true);
-        titleRow.addView(title);
-        View spacer = new View(this);
-        titleRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView close = pillButton("Fermer", COL_GLASS, COL_TEXT);
-        close.setOnClickListener(v -> hideControl());
-        titleRow.addView(close);
-        panel.addView(titleRow);
+    private void updateLibraryIndicators(float offsetPx) {
+        float pages = offsetPx / Math.max(1f, widthPx());
+        highlightDots(libraryIndicators, pages);
+    }
 
-        // rangee de tuiles 1
+    // ------------------------------------------------------------------
+    // CENTRE DE CONTROLE
+    // ------------------------------------------------------------------
+    private FrameLayout buildControlCenter() {
+        FrameLayout layer = new FrameLayout(this);
+        layer.setVisibility(View.GONE);
+        layer.setClickable(true);
+
+        // voile de verre : le fond floute par le GPU + une teinte sombre
+        FrameLayout scrim = new FrameLayout(this);
+        scrim.setAlpha(0f);
+        if (wallpaper != null) {
+            scrim.addView(new BackdropView(this, wallpaper, dp(34f), 0f),
+                    new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
+        GlassView scrimTint = new GlassView(this);
+        scrimTint.radius(0f).tint(0xE605030E);
+        scrim.addView(scrimTint, new FrameLayout.LayoutParams(MATCH, MATCH));
+        scrim.setOnClickListener(v -> animateControl(false));
+        ccScrim = scrim;
+        layer.addView(ccScrim, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        ccPanel = new LinearLayout(this);
+        ccPanel.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(MATCH, WRAP);
+        panelLp.gravity = Gravity.TOP;
+        panelLp.setMargins(dp(10), dp(6), dp(10), 0);
+        layer.addView(ccPanel, panelLp);
+
+        ccInner = new LinearLayout(this);
+        ccInner.setOrientation(LinearLayout.VERTICAL);
+        ccPanel.addView(ccInner, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // --- rangee 1 : connectivite (2x2) + 2 tuiles empilees
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        tileWifi = controlTile("Wi-Fi");
-        tileWifi.setOnClickListener(v -> openWifiPanel());
-        tileBluetooth = controlTile("Bluetooth");
-        tileBluetooth.setOnClickListener(v -> launchIntent(
-                new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
-        tileAirplane = controlTile("Mode avion");
-        tileAirplane.setOnClickListener(v -> launchIntent(
-                new Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)));
-        tileTorch = controlTile("Torche");
-        tileTorch.setOnClickListener(v -> toggleTorch());
-        row1.addView(tileWifi, tileLp());
-        row1.addView(tileBluetooth, tileLp());
-        row1.addView(tileAirplane, tileLp());
-        row1.addView(tileTorch, tileLp());
-        panel.addView(row1, rowWithTopMargin(row1, dp(16)));
+        ccInner.addView(row1, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        // rangee de tuiles 2
+        LinearLayout connect = new LinearLayout(this);
+        connect.setOrientation(LinearLayout.VERTICAL);
+        connect.setPadding(dp(8), dp(8), dp(8), dp(8));
+        FrameLayout connectCard = glassBox(30f, 0x2BFFFFFF, BLUR_CARD);
+        connectCard.addView(connect, new FrameLayout.LayoutParams(MATCH, WRAP));
+        row1.addView(connectCard, new LinearLayout.LayoutParams(0, WRAP, 1.55f));
+
+        LinearLayout connectTop = new LinearLayout(this);
+        connectTop.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout connectBottom = new LinearLayout(this);
+        connectBottom.setOrientation(LinearLayout.HORIZONTAL);
+        connect.addView(connectTop, new LinearLayout.LayoutParams(MATCH, WRAP));
+        connect.addView(connectBottom, topMargin(4));
+
+        twWifi = makeToggle(R.drawable.ic_wifi, "Wi-Fi", C_ACCENT,
+                () -> openPanel(Settings.Panel.ACTION_INTERNET_CONNECTIVITY,
+                        Settings.ACTION_WIFI_SETTINGS));
+        twBluetooth = makeToggle(R.drawable.ic_bluetooth, "Bluetooth", C_ACCENT,
+                () -> launch(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        twAirplane = makeToggle(R.drawable.ic_airplane, "Avion", C_ORANGE,
+                () -> launch(new Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)));
+        twTorch = makeToggle(R.drawable.ic_flashlight, "Torche", C_DIM, this::toggleTorch);
+
+        connectTop.addView(twWifi.root, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        connectTop.addView(twBluetooth.root, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        connectBottom.addView(twAirplane.root, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        connectBottom.addView(twTorch.root, new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        LinearLayout rightColumn = new LinearLayout(this);
+        rightColumn.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams rcLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        rcLp.leftMargin = dp(10);
+        row1.addView(rightColumn, rcLp);
+
+        twRotation = makeToggle(R.drawable.ic_moon, "Rotation", C_PURPLE, this::toggleRotation);
+        twDnd = makeToggle(R.drawable.ic_sun, "Focus", C_PURPLE,
+                () -> launch(new Intent("android.settings.ZEN_MODE_SETTINGS")));
+        FrameLayout rotCard = glassBox(28f, 0x2BFFFFFF, BLUR_CARD);
+        rotCard.addView(twRotation.root, new FrameLayout.LayoutParams(MATCH, WRAP));
+        FrameLayout dndCard = glassBox(28f, 0x2BFFFFFF, BLUR_CARD);
+        dndCard.addView(twDnd.root, new FrameLayout.LayoutParams(MATCH, WRAP));
+        // hauteurs fixes : un LinearLayout WRAP ne mesure pas les poids verticaux
+        rightColumn.addView(rotCard, new LinearLayout.LayoutParams(MATCH, dp(76)));
+        LinearLayout.LayoutParams dndLp = new LinearLayout.LayoutParams(MATCH, dp(76));
+        dndLp.topMargin = dp(10);
+        rightColumn.addView(dndCard, dndLp);
+
+        // --- rangee 2 : luminosite + volume (sliders reels)
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        tileRotation = controlTile("Rotation auto");
-        tileRotation.setOnClickListener(v -> toggleRotation());
-        TextView tileLock = controlTile("Verrouiller");
-        tileLock.setOnClickListener(v -> { hideControl(); showLock(); });
-        TextView tileSettings = controlTile("Reglages");
-        tileSettings.setOnClickListener(v -> launchIntent(
-                new Intent(Settings.ACTION_SETTINGS)));
-        TextView tileApps = controlTile("Applications");
-        tileApps.setOnClickListener(v -> hideControl());
-        row2.addView(tileRotation, tileLp());
-        row2.addView(tileLock, tileLp());
-        row2.addView(tileSettings, tileLp());
-        row2.addView(tileApps, tileLp());
-        panel.addView(row2, rowWithTopMargin(row2, dp(10)));
+        LinearLayout.LayoutParams row2Lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        row2Lp.topMargin = dp(10);
+        ccInner.addView(row2, row2Lp);
+        row2.addView(buildSliderCard(R.drawable.ic_sun, "Luminosité", true),
+                new LinearLayout.LayoutParams(0, WRAP, 1f));
+        LinearLayout.LayoutParams volLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        volLp.leftMargin = dp(10);
+        row2.addView(buildSliderCard(R.drawable.ic_volume, "Volume", false), volLp);
 
-        // luminosite
-        panel.addView(sectionLabel("Luminosite", dp(18)));
-        brightnessSeek = new SeekBar(this);
-        brightnessSeek.setMax(255);
-        brightnessSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onStartTrackingTouch(SeekBar s) { }
-            @Override public void onStopTrackingTouch(SeekBar s) { }
-            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                if (!fromUser) return;
-                if (Settings.System.canWrite(MainActivity.this)) {
+        // --- rangee 3 : lecture en cours
+        FrameLayout music = glassBox(28f, 0x2BFFFFFF, BLUR_CARD);
+        music.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout musicRow = new LinearLayout(this);
+        musicRow.setOrientation(LinearLayout.HORIZONTAL);
+        musicRow.setGravity(Gravity.CENTER_VERTICAL);
+        music.addView(musicRow, new FrameLayout.LayoutParams(MATCH, WRAP));
+        ImageView mIcon = icon(R.drawable.ic_music, 20);
+        musicRow.addView(mIcon);
+        TextView mText = text("Lecture en cours", 14f, C_TEXT, TF_MED, Typeface.NORMAL);
+        LinearLayout.LayoutParams mTextLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        mTextLp.leftMargin = dp(12);
+        musicRow.addView(mText, mTextLp);
+        TextView mSub = text("", 12f, C_SUB, TF_REG, Typeface.NORMAL);
+        mSub.setTag("music-sub");
+        musicRow.addView(mSub);
+        music.setClickable(true);
+        music.setOnClickListener(v -> launchMusic());
+        LinearLayout.LayoutParams musicLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        musicLp.topMargin = dp(10);
+        ccInner.addView(music, musicLp);
+
+        // --- rangee 4 : actions
+        LinearLayout row4 = new LinearLayout(this);
+        row4.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams row4Lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        row4Lp.topMargin = dp(10);
+        ccInner.addView(row4, row4Lp);
+
+        row4.addView(actionPill("Réglages", R.drawable.ic_sun,
+                v -> launch(new Intent(Settings.ACTION_SETTINGS))),
+                new LinearLayout.LayoutParams(0, WRAP, 1f));
+        LinearLayout.LayoutParams lockLp2 = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        lockLp2.leftMargin = dp(10);
+        row4.addView(actionPill("Verrouiller", R.drawable.ic_lock,
+                v -> {
+                    animateControl(false);
+                    ui.postDelayed(this::showLock, 220L);
+                }), lockLp2);
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        closeLp.leftMargin = dp(10);
+        row4.addView(actionPill("Fermer", R.drawable.ic_close,
+                v -> animateControl(false)), closeLp);
+
+        return layer;
+    }
+
+    private View buildSliderCard(int iconRes, String label, boolean brightness) {
+        FrameLayout card = glassBox(28f, 0x2BFFFFFF, BLUR_CARD);
+        card.setPadding(dp(14), dp(14), dp(14), dp(10));
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        card.addView(column, new FrameLayout.LayoutParams(MATCH, WRAP));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        column.addView(header, new LinearLayout.LayoutParams(MATCH, WRAP));
+        header.addView(icon(iconRes, 16));
+        TextView t = text(label, 13f, C_DIM, TF_MED, Typeface.NORMAL);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        tLp.leftMargin = dp(8);
+        header.addView(t, tLp);
+
+        SeekBar seek = new SeekBar(this);
+        seek.setProgressTintList(ColorStateList.valueOf(0xFFFFFFFF));
+        seek.setThumbTintList(ColorStateList.valueOf(0xFFFFFFFF));
+        seek.setProgressBackgroundTintList(ColorStateList.valueOf(0x33FFFFFF));
+        seek.setSplitTrack(false);
+        seek.setPadding(0, dp(6), 0, 0);
+        column.addView(seek, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        if (brightness) {
+            brightnessSeek = seek;
+            seek.setMax(255);
+            seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                    if (!fromUser) {
+                        return;
+                    }
+                    if (!Settings.System.canWrite(MainActivity.this)) {
+                        requestWriteSettings();
+                        return;
+                    }
                     try {
                         Settings.System.putInt(getContentResolver(),
                                 Settings.System.SCREEN_BRIGHTNESS_MODE,
                                 Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
                         Settings.System.putInt(getContentResolver(),
-                                Settings.System.SCREEN_BRIGHTNESS, Math.max(10, p));
-                    } catch (Exception ignored) { }
-                } else {
-                    openWriteSettings();
+                                Settings.System.SCREEN_BRIGHTNESS, Math.max(8, p));
+                    } catch (Exception ignored) {
+                        // certains builds refusent : on ignore proprement
+                    }
                 }
-            }
-        });
-        panel.addView(brightnessSeek);
 
-        // volume
-        panel.addView(sectionLabel("Volume", dp(8)));
-        volumeSeek = new SeekBar(this);
-        if (audioManager != null) {
-            volumeSeek.setMax(audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
-            volumeSeek.setProgress(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC));
+                @Override
+                public void onStartTrackingTouch(SeekBar s) {
+                }
+
+                @Override
+                public void onStopTrackingTouch(SeekBar s) {
+                }
+            });
+        } else {
+            volumeSeek = seek;
+            if (audioManager != null) {
+                seek.setMax(audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                seek.setProgress(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC));
+            }
+            seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                    if (fromUser && audioManager != null) {
+                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0);
+                    }
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar s) {
+                }
+
+                @Override
+                public void onStopTrackingTouch(SeekBar s) {
+                }
+            });
         }
-        volumeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onStartTrackingTouch(SeekBar s) { }
-            @Override public void onStopTrackingTouch(SeekBar s) { }
-            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                if (fromUser && audioManager != null) {
-                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0);
-                }
-            }
-        });
-        panel.addView(volumeSeek);
-
-        // eteindre / redemarrer (necessitent l'integration ROM pour fonctionner)
-        LinearLayout powerRow = new LinearLayout(this);
-        powerRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView rebootBtn = pillButton("Redemarrer", COL_ACCENT, COL_TEXT);
-        rebootBtn.setOnClickListener(v -> requestPowerAction(false));
-        TextView offBtn = pillButton("Eteindre", COL_RED, COL_TEXT);
-        offBtn.setOnClickListener(v -> requestPowerAction(true));
-        powerRow.addView(rebootBtn, tileLp());
-        powerRow.addView(offBtn, tileLp());
-        panel.addView(powerRow, rowWithTopMargin(powerRow, dp(14)));
-
-        return overlay;
+        return card;
     }
 
-    private TextView sectionLabel(String text, int topMargin) {
-        TextView t = label(text, 14, COL_DIM, true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = topMargin;
-        t.setLayoutParams(lp);
+    private View actionPill(String label, int iconRes, View.OnClickListener click) {
+        FrameLayout pill = glassBox(24f, 0x2BFFFFFF, BLUR_SOFT);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(dp(6), dp(12), dp(6), dp(12));
+        pill.addView(row, new FrameLayout.LayoutParams(MATCH, WRAP));
+        row.addView(icon(iconRes, 15));
+        TextView t = text(label, 12.5f, C_TEXT, TF_MED, Typeface.NORMAL);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        tLp.leftMargin = dp(6);
+        row.addView(t, tLp);
+        pill.setClickable(true);
+        pill.setOnClickListener(click);
+        attachPressScale(pill);
+        return pill;
+    }
+
+    // --- tuile bascule du centre de controle
+    private static final class Toggle {
+        FrameLayout root;
+        GlassView glass;
+        View circle;
+        ImageView icon;
+        TextView label;
+        boolean on;
+        int accent;
+        Runnable action;
+    }
+
+    private Toggle makeToggle(int iconRes, String label, int accent, Runnable action) {
+        Toggle t = new Toggle();
+        t.accent = accent;
+        t.action = action;
+
+        t.root = glassBox(24f, C_GLASS_SOFT, 0f);
+        t.glass = (GlassView) t.root.getChildAt(0);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(4), dp(12), dp(4), dp(10));
+        t.root.addView(box, new FrameLayout.LayoutParams(MATCH, WRAP));
+
+        FrameLayout circle = new FrameLayout(this);
+        t.circle = circle;
+        box.addView(circle, new LinearLayout.LayoutParams(dp(30), dp(30)));
+
+        t.icon = new ImageView(this);
+        t.icon.setImageResource(iconRes);
+        circle.addView(t.icon, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        t.label = text(label, 10.5f, C_SUB, TF_MED, Typeface.NORMAL);
+        t.label.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lLp.topMargin = dp(5);
+        box.addView(t.label, lLp);
+
+        t.root.setClickable(true);
+        t.root.setOnClickListener(v -> {
+            t.action.run();
+            refreshToggleStates();
+        });
+        attachPressScale(t.root);
+        styleToggle(t);
         return t;
     }
 
-    private LinearLayout.LayoutParams rowWithTopMargin(LinearLayout row, int margin) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = margin;
-        return lp;
-    }
-
-    private LinearLayout.LayoutParams tileLp() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(4), 0, dp(4), 0);
-        return lp;
-    }
-
-    private TextView controlTile(String title) {
-        TextView t = label(title, 13, COL_TEXT, true);
-        t.setGravity(Gravity.CENTER);
-        t.setBackground(roundRect(COL_GLASS, dp(22)));
-        t.setPadding(dp(6), dp(18), dp(6), dp(18));
-        t.setClickable(true);
-        t.setFocusable(true);
-        return t;
-    }
-
-    private void showControl() {
-        syncControlState();
-        controlPanel.setVisibility(View.VISIBLE);
-        controlPanel.setAlpha(0f);
-        controlPanel.setTranslationY(-dp(28));
-        controlPanel.animate().alpha(1f).translationY(0f).setDuration(220).start();
-    }
-
-    private void hideControl() {
-        if (controlPanel.getVisibility() != View.VISIBLE) return;
-        controlPanel.animate().alpha(0f).translationY(-dp(28)).setDuration(180)
-                .withEndAction(() -> controlPanel.setVisibility(View.GONE)).start();
-    }
-
-    // ============================================================
-    // ecran de verrouillage visuel (interne au launcher)
-    // ============================================================
-    private FrameLayout buildLockOverlay() {
-        FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackground(gradientBg());
-        overlay.setVisibility(View.GONE);
-
-        LinearLayout center = new LinearLayout(this);
-        center.setOrientation(LinearLayout.VERTICAL);
-        center.setGravity(Gravity.CENTER_HORIZONTAL);
-        FrameLayout.LayoutParams centerLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        centerLp.topMargin = dp(180);
-        overlay.addView(center, centerLp);
-
-        lockDate = label("", 18, COL_DIM, false);
-        lockDate.setGravity(Gravity.CENTER);
-        center.addView(lockDate);
-
-        lockClock = label("--:--", 92, COL_TEXT, true);
-        lockClock.setGravity(Gravity.CENTER);
-        center.addView(lockClock);
-
-        TextView hint = label("Glissez vers le haut pour ouvrir", 15, COL_DIM, false);
-        hint.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams hintLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintLp.topMargin = dp(420);
-        overlay.addView(hint, hintLp);
-
-        overlay.setOnTouchListener((v, event) -> {
-            switch (event.getAction()) {
-                case MotionEvent.ACTION_DOWN:
-                    lockStartY = event.getY();
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    float dy = event.getY() - lockStartY;
-                    if (dy < 0) {
-                        overlay.setTranslationY(dy);
-                    }
-                    return true;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    float upDy = event.getY() - lockStartY;
-                    if (upDy < -dp(160)) {
-                        hideLock();
-                    } else {
-                        overlay.animate().translationY(0f).setDuration(180).start();
-                    }
-                    return true;
-                default:
-                    return true;
-            }
-        });
-        return overlay;
-    }
-
-    private void showLock() {
-        updateClock();
-        lockOverlay.setVisibility(View.VISIBLE);
-        lockOverlay.setTranslationY(0f);
-        lockOverlay.setAlpha(1f);
-    }
-
-    private void hideLock() {
-        lockOverlay.animate().translationY(-dp(120)).alpha(0f).setDuration(200)
-                .withEndAction(() -> {
-                    lockOverlay.setVisibility(View.GONE);
-                    lockOverlay.setTranslationY(0f);
-                    lockOverlay.setAlpha(1f);
-                }).start();
-    }
-
-    // ============================================================
-    // chargement des applications
-    // ============================================================
-    private void loadApps() {
-        PackageManager pm = getPackageManager();
-        Intent intent = new Intent(Intent.ACTION_MAIN);
-        intent.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> infos = pm.queryIntentActivities(intent, 0);
-        infos.sort((a, b) -> a.loadLabel(pm).toString()
-                .compareToIgnoreCase(b.loadLabel(pm).toString()));
-
-        LinearLayout row = null;
-        int col = 0;
-        int added = 0;
-        for (ResolveInfo info : infos) {
-            if (added >= 80) break;
-            String pkg = info.activityInfo.packageName;
-            if (pkg.equals(getPackageName())) continue;
-            String title = info.loadLabel(pm).toString();
-            Drawable icon = info.loadIcon(pm);
-            View tile = makeTile(icon, title, v -> launchApp(info));
-            appTiles.add(tile);
-            appLabels.add(title.toLowerCase(Locale.FRENCH));
-
-            if (row == null || col == 0) {
-                row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                col = 0;
-            }
-            row.addView(tile, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            col++;
-            added++;
-            if (col == 4) {
-                gridBox.addView(row);
-                row = null;
-            }
+    private void styleToggle(Toggle t) {
+        if (t == null) {
+            return;
         }
-        if (row != null && col > 0) {
-            gridBox.addView(row);
+        if (t.on) {
+            t.circle.setBackground(oval(t.accent));
+            t.icon.setColorFilter(Color.WHITE);
+            t.glass.tint(0x1FFFFFFF);
+            t.label.setTextColor(C_TEXT);
+        } else {
+            t.circle.setBackground(oval(0x26FFFFFF));
+            t.icon.setColorFilter(Color.WHITE);
+            t.glass.tint(0x0DFFFFFF);
+            t.label.setTextColor(C_SUB);
         }
     }
 
-    private void filterApps(String query) {
-        String q = query.trim().toLowerCase(Locale.FRENCH);
-        for (int i = 0; i < appTiles.size(); i++) {
-            boolean visible = q.isEmpty() || appLabels.get(i).contains(q);
-            appTiles.get(i).setVisibility(visible ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    private void launchApp(ResolveInfo info) {
-        ComponentName cn = new ComponentName(
-                info.activityInfo.packageName, info.activityInfo.name);
-        Intent intent = new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setComponent(cn)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        launchIntent(intent);
-    }
-
-    private void launchIntent(Intent intent) {
+    private void refreshToggleStates() {
+        boolean wifiOn = false;
         try {
-            startActivity(intent);
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "Application indisponible", Toast.LENGTH_SHORT).show();
-        } catch (SecurityException e) {
-            Toast.makeText(this, "Action reservee a la ROM integree", Toast.LENGTH_SHORT).show();
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            wifiOn = wm != null && wm.isWifiEnabled();
+        } catch (Exception ignored) {
         }
-    }
+        if (twWifi != null && twWifi.on != wifiOn) {
+            twWifi.on = wifiOn;
+            styleToggle(twWifi);
+        }
 
-    private Drawable iconForIntent(Intent intent) {
+        boolean btOn = false;
         try {
-            ResolveInfo ri = getPackageManager().resolveActivity(intent, 0);
-            if (ri != null) {
-                return ri.loadIcon(getPackageManager());
-            }
-        } catch (Exception ignored) { }
-        return null;
-    }
+            BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+            BluetoothAdapter adapter = bm == null ? null : bm.getAdapter();
+            btOn = adapter != null && adapter.isEnabled();
+        } catch (Exception ignored) {
+        }
+        if (twBluetooth != null && twBluetooth.on != btOn) {
+            twBluetooth.on = btOn;
+            styleToggle(twBluetooth);
+        }
 
-    // ============================================================
-    // etats du centre de controle
-    // ============================================================
-    private void syncControlState() {
-        if (tileWifi != null) {
-            boolean on = false;
-            try {
-                WifiManager wm = (WifiManager) getSystemService(Context.WIFI_SERVICE);
-                on = wm != null && wm.isWifiEnabled();
-            } catch (Exception ignored) { }
-            tileWifi.setText(on ? "Wi-Fi\nActive" : "Wi-Fi\nCoupe");
+        boolean air = false;
+        try {
+            air = Settings.Global.getInt(getContentResolver(),
+                    Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
+        } catch (Exception ignored) {
         }
-        if (tileBluetooth != null) {
-            String state = "Bluetooth\nInconnu";
-            try {
-                BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
-                BluetoothAdapter adapter = bm != null ? bm.getAdapter() : null;
-                if (adapter != null) {
-                    state = adapter.isEnabled() ? "Bluetooth\nActive" : "Bluetooth\nCoupe";
-                }
-            } catch (Exception ignored) { }
-            tileBluetooth.setText(state);
+        if (twAirplane != null && twAirplane.on != air) {
+            twAirplane.on = air;
+            styleToggle(twAirplane);
         }
-        if (tileAirplane != null) {
-            int on = 0;
-            try {
-                on = Settings.Global.getInt(getContentResolver(),
-                        Settings.Global.AIRPLANE_MODE_ON, 0);
-            } catch (Exception ignored) { }
-            tileAirplane.setText(on == 1 ? "Mode avion\nActive" : "Mode avion\nCoupe");
+
+        if (twTorch != null && twTorch.on != torchOn) {
+            twTorch.on = torchOn;
+            styleToggle(twTorch);
         }
-        if (tileTorch != null) {
-            tileTorch.setText(torchOn ? "Torche\nActive" : "Torche\nEteinte");
+
+        boolean rot = false;
+        try {
+            rot = Settings.System.getInt(getContentResolver(),
+                    Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
+        } catch (Exception ignored) {
         }
-        if (tileRotation != null) {
-            String state = "Rotation auto\nInconnue";
-            try {
-                int v = Settings.System.getInt(getContentResolver(),
-                        Settings.System.ACCELEROMETER_ROTATION, 0);
-                state = v == 1 ? "Rotation auto\nActive" : "Rotation auto\nCoupee";
-            } catch (Exception ignored) { }
-            tileRotation.setText(state);
+        if (twRotation != null && twRotation.on != rot) {
+            twRotation.on = rot;
+            styleToggle(twRotation);
         }
-        if (brightnessSeek != null && Settings.System.canWrite(this)) {
+
+        if (brightnessSeek != null) {
             try {
-                int b = Settings.System.getInt(getContentResolver(),
-                        Settings.System.SCREEN_BRIGHTNESS, 128);
-                brightnessSeek.setProgress(b);
-            } catch (Exception ignored) { }
+                brightnessSeek.setProgress(Settings.System.getInt(getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS, 128));
+            } catch (Exception ignored) {
+            }
         }
         if (volumeSeek != null && audioManager != null) {
             volumeSeek.setProgress(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC));
         }
+
+        // statut lecture (reel : AudioManager.isMusicActive)
+        boolean playing = audioManager != null && audioManager.isMusicActive();
+        View musicRow = findTagged(ccInner, "music-sub");
+        if (musicRow instanceof TextView) {
+            ((TextView) musicRow).setText(playing ? "En lecture" : "Aucune lecture");
+        }
+        if (widgetMusic != null) {
+            widgetMusic.setText(playing ? "En lecture" : "Aucune lecture");
+        }
     }
 
-    private void toggleTorch() {
-        if (cameraManager == null) {
-            Toast.makeText(this, "Torche indisponible", Toast.LENGTH_SHORT).show();
+    private View findTagged(ViewGroup parent, String tag) {
+        if (parent == null) {
+            return null;
+        }
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View c = parent.getChildAt(i);
+            if (tag.equals(c.getTag())) {
+                return c;
+            }
+            if (c instanceof ViewGroup) {
+                View found = findTagged((ViewGroup) c, tag);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // ECRAN DE VERROUILLAGE (visuel, interne au launcher)
+    // ------------------------------------------------------------------
+    private FrameLayout buildLockScreen() {
+        FrameLayout layer = new FrameLayout(this);
+        layer.setVisibility(View.GONE);
+        layer.setClickable(true);
+
+        lockAurora = new AuroraWallpaper(this);
+        layer.addView(lockAurora, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        View dim = new View(this);
+        dim.setBackground(dimGradient());
+        layer.addView(dim, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        lockContent = new LinearLayout(this);
+        lockContent.setOrientation(LinearLayout.VERTICAL);
+        layer.addView(lockContent, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        lockDate = text("", 15f, C_DIM, TF_MED, Typeface.NORMAL);
+        lockDate.setGravity(Gravity.CENTER);
+        lockContent.addView(lockDate, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // widgets internes (iOS 26/27 : au-dessus de l'heure)
+        LinearLayout widgets = new LinearLayout(this);
+        widgets.setOrientation(LinearLayout.HORIZONTAL);
+        widgets.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        wLp.topMargin = dp(16);
+        wLp.gravity = Gravity.CENTER_HORIZONTAL;
+        lockContent.addView(widgets, wLp);
+
+        FrameLayout w1 = glassBox(26f, 0x1FFFFFFF, BLUR_SOFT);
+        w1.setPadding(dp(16), dp(10), dp(16), dp(10));
+        LinearLayout w1Row = new LinearLayout(this);
+        w1Row.setOrientation(LinearLayout.HORIZONTAL);
+        w1Row.setGravity(Gravity.CENTER_VERTICAL);
+        w1.addView(w1Row, new FrameLayout.LayoutParams(WRAP, WRAP));
+        w1Row.addView(icon(R.drawable.ic_battery, 16));
+        lockBattery = text("100 %", 13f, C_TEXT, TF_MED, Typeface.NORMAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        blp.leftMargin = dp(8);
+        w1Row.addView(lockBattery, blp);
+        widgets.addView(w1, new LinearLayout.LayoutParams(WRAP, WRAP));
+
+        FrameLayout w2 = glassBox(26f, 0x1FFFFFFF, BLUR_SOFT);
+        w2.setPadding(dp(16), dp(10), dp(16), dp(10));
+        LinearLayout w2Row = new LinearLayout(this);
+        w2Row.setOrientation(LinearLayout.HORIZONTAL);
+        w2Row.setGravity(Gravity.CENTER_VERTICAL);
+        w2.addView(w2Row, new FrameLayout.LayoutParams(WRAP, WRAP));
+        w2Row.addView(icon(R.drawable.ic_music, 16));
+        TextView track = text("Luminara", 13f, C_TEXT, TF_MED, Typeface.NORMAL);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(WRAP, WRAP);
+        tl.leftMargin = dp(8);
+        w2Row.addView(track, tl);
+        LinearLayout.LayoutParams w2Lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        w2Lp.leftMargin = dp(10);
+        widgets.addView(w2, w2Lp);
+
+        lockTime = text("--:--", 92f, C_TEXT, TF_LIGHT, Typeface.NORMAL);
+        lockTime.setGravity(Gravity.CENTER);
+        lockTime.setLetterSpacing(-0.03f);
+        lockTime.setShadowLayer(dp(24), 0f, dp(6), 0x66000000);
+        LinearLayout.LayoutParams timeLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        timeLp.topMargin = dp(6);
+        lockContent.addView(lockTime, timeLp);
+
+        View spacer = new View(this);
+        lockContent.addView(spacer, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+
+        // boutons ronds : torche + appareil photo (fonctions reelles)
+        LinearLayout quickRow = new LinearLayout(this);
+        quickRow.setOrientation(LinearLayout.HORIZONTAL);
+        quickRow.setGravity(Gravity.CENTER);
+        lockContent.addView(quickRow, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        View torchBtn = roundGlassButton(R.drawable.ic_flashlight, v -> toggleTorch());
+        quickRow.addView(torchBtn, new LinearLayout.LayoutParams(dp(54), dp(54)));
+
+        View spacer2 = new View(this);
+        quickRow.addView(spacer2, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        View camBtn = roundGlassButton(R.drawable.ic_camera, v -> launch(new Intent(
+                "android.media.action.STILL_IMAGE_CAMERA")));
+        quickRow.addView(camBtn, new LinearLayout.LayoutParams(dp(54), dp(54)));
+
+        // pastille de deverrouillage
+        FrameLayout unlock = glassBox(26f, 0x33FFFFFF, BLUR_SOFT);
+        unlock.setPadding(dp(26), dp(12), dp(26), dp(12));
+        LinearLayout unlockRow = new LinearLayout(this);
+        unlockRow.setOrientation(LinearLayout.HORIZONTAL);
+        unlockRow.setGravity(Gravity.CENTER);
+        unlock.addView(unlockRow, new FrameLayout.LayoutParams(WRAP, WRAP));
+        unlockRow.addView(icon(R.drawable.ic_chevron_up, 15));
+        TextView unlockText = text("Glisser pour ouvrir", 13f, C_TEXT, TF_MED, Typeface.NORMAL);
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        ulp.leftMargin = dp(8);
+        unlockRow.addView(unlockText, ulp);
+        LinearLayout.LayoutParams unlockLp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        unlockLp.gravity = Gravity.CENTER_HORIZONTAL;
+        unlockLp.topMargin = dp(22);
+        lockContent.addView(unlock, unlockLp);
+        unlock.setClickable(true);
+        unlock.setOnClickListener(v -> hideLock(true));
+
+        attachLockGestures(layer);
+        return layer;
+    }
+
+    private void attachLockGestures(View layer) {
+        layer.setOnTouchListener(new View.OnTouchListener() {
+            private float downY = 0f;
+            private VelocityTracker vt;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent ev) {
+                switch (ev.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downY = ev.getY();
+                        if (vt == null) {
+                            vt = VelocityTracker.obtain();
+                        }
+                        vt.clear();
+                        vt.addMovement(ev);
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (vt != null) {
+                            vt.addMovement(ev);
+                        }
+                        float dy = ev.getY() - downY;
+                        if (dy < 0f) {
+                            lockContent.setTranslationY(dy);
+                            lockContent.setAlpha(1f + dy / (getWindowHeightPx() * 0.7f));
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        float d = ev.getY() - downY;
+                        float vel = 0f;
+                        if (vt != null) {
+                            vt.computeCurrentVelocity(1000);
+                            vel = vt.getYVelocity();
+                            vt.recycle();
+                            vt = null;
+                        }
+                        if (d < -dp(120) || vel < -900f) {
+                            hideLock(true);
+                        } else {
+                            lockContent.animate().translationY(0f).alpha(1f)
+                                    .setDuration(420).setInterpolator(Easing.SPRING).start();
+                        }
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+    }
+
+    private void showLock() {
+        closeOverlaysImmediate();
+        updateClocks();
+        lockLayer.setVisibility(View.VISIBLE);
+        lockLayer.setAlpha(0f);
+        lockLayer.animate().alpha(1f).setDuration(220).start();
+        lockContent.setTranslationY(0f);
+        lockContent.setAlpha(1f);
+        Easing.appearFrom(lockTime, -dp(16));
+        lockAurora.startBreathing();
+    }
+
+    private void hideLock(boolean animated) {
+        if (lockLayer.getVisibility() != View.VISIBLE) {
             return;
         }
-        String flashId = null;
+        lockAurora.stopBreathing();
+        if (!animated) {
+            lockLayer.setVisibility(View.GONE);
+            lockContent.setTranslationY(0f);
+            lockContent.setAlpha(1f);
+            return;
+        }
+        lockContent.animate().translationY(-getWindowHeightPx() * 0.6f).alpha(0f)
+                .setDuration(340).setInterpolator(Easing.IOS)
+                .withEndAction(() -> {
+                    lockLayer.setVisibility(View.GONE);
+                    lockContent.setTranslationY(0f);
+                    lockContent.setAlpha(1f);
+                }).start();
+    }
+
+    // ==================================================================
+    // INTERACTIONS GLOBALES : gestes, ouvertures/fermetures
+    // ==================================================================
+    private final class HomeSurface extends FrameLayout {
+        private static final int UNDECIDED = 0;
+        private static final int VERTICAL = 1;
+        private static final int DELEGATED = 2;
+
+        private float downX;
+        private float downY;
+        private int state = UNDECIDED;
+        private boolean pullDown;
+        private float startProgress;
+        private VelocityTracker tracker;
+        private final int slop;
+
+        HomeSurface(Context context) {
+            super(context);
+            slop = ViewConfiguration.get(context).getScaledTouchSlop();
+            setClipChildren(false);
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    state = UNDECIDED;
+                    if (tracker == null) {
+                        tracker = VelocityTracker.obtain();
+                    }
+                    tracker.clear();
+                    tracker.addMovement(ev);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (tracker != null) {
+                        tracker.addMovement(ev);
+                    }
+                    if (state == UNDECIDED) {
+                        float dx = ev.getX() - downX;
+                        float dy = ev.getY() - downY;
+                        if (Math.abs(dy) > slop * 1.4f && Math.abs(dy) > Math.abs(dx) * 1.2f) {
+                            state = VERTICAL;
+                            pullDown = dy > 0f;
+                            startProgress = pullDown ? ccProgress : libProgress;
+                            // annule le geste en cours des enfants (clic, pagination)
+                            MotionEvent cancel = MotionEvent.obtain(ev);
+                            cancel.setAction(MotionEvent.ACTION_CANCEL);
+                            super.dispatchTouchEvent(cancel);
+                            cancel.recycle();
+                        }
+                    }
+                    if (state == VERTICAL) {
+                        float dy = ev.getY() - downY;
+                        float span = pullDown ? dp(420) : dp(340);
+                        float p = startProgress + (pullDown ? dy : -dy) / span;
+                        applyGesture(pullDown, Math.max(0f, Math.min(1.15f, p)));
+                        return true;
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    float vy = 0f;
+                    if (tracker != null) {
+                        tracker.addMovement(ev);
+                        tracker.computeCurrentVelocity(1000);
+                        vy = tracker.getYVelocity();
+                        tracker.recycle();
+                        tracker = null;
+                    }
+                    if (state == VERTICAL) {
+                        float dy = ev.getY() - downY;
+                        float span = pullDown ? dp(420) : dp(340);
+                        float p = startProgress + (pullDown ? dy : -dy) / span;
+                        boolean open;
+                        if (pullDown) {
+                            open = p > 0.34f || vy > 900f;
+                        } else {
+                            open = p > 0.28f || vy < -820f;
+                        }
+                        if (pullDown) {
+                            animateControl(open);
+                        } else {
+                            animateLibrary(open);
+                        }
+                        state = DELEGATED;
+                        return true;
+                    }
+                    break;
+                default:
+                    if (tracker != null) {
+                        tracker.addMovement(ev);
+                    }
+                    break;
+            }
+            return super.dispatchTouchEvent(ev);
+        }
+    }
+
+    private void applyGesture(boolean down, float p) {
+        if (down) {
+            applyControlProgress(p);
+        } else {
+            applyLibraryProgress(p);
+        }
+    }
+
+    private void applyControlProgress(float p) {
+        ccProgress = Math.max(0f, Math.min(1f, p));
+        ccLayer.setVisibility(ccProgress > 0.001f ? View.VISIBLE : View.GONE);
+        ccScrim.setAlpha(ccProgress * 0.55f);
+        float h = ccPanel.getHeight() > 0 ? ccPanel.getHeight() : dp(680);
+        ccPanel.setTranslationY(-h + ccProgress * h);
+        ccPanel.setAlpha(0.15f + 0.85f * ccProgress);
+        setBackdropsActive(ccBackdrops, ccProgress > 0.995f);
+    }
+
+    private void applyLibraryProgress(float p) {
+        libProgress = Math.max(0f, Math.min(1f, p));
+        libraryLayer.setVisibility(libProgress > 0.001f ? View.VISIBLE : View.GONE);
+        float h = getWindowHeightPx();
+        libraryContent.setTranslationY((1f - libProgress) * h * 0.22f);
+        libraryContent.setAlpha(libProgress);
+        libraryLayer.setAlpha(Math.min(1f, libProgress * 1.4f));
+        setBackdropsActive(libraryBackdrops, libProgress > 0.995f);
+    }
+
+    private void animateControl(boolean open) {
+        animateOverlay(open, ccProgress, this::applyControlProgress, () -> {
+            if (open) {
+                refreshToggleStates();
+            }
+        });
+    }
+
+    private void animateLibrary(boolean open) {
+        if (open) {
+            hideKeyboard();
+        }
+        animateOverlay(open, libProgress, this::applyLibraryProgress, () -> {
+            // rien : applyXxxProgress gere la visibilite finale
+        });
+    }
+
+    private void animateOverlay(boolean open, float from, ProgressSink sink, Runnable done) {
+        ValueAnimator a = ValueAnimator.ofFloat(from, open ? 1f : 0f);
+        a.setDuration(open ? 460L : 320L);
+        a.setInterpolator(open ? Easing.SPRING_SOFT : (TimeInterpolator) Easing.OUT);
+        a.addUpdateListener(anim -> sink.set((float) anim.getAnimatedValue()));
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                sink.set(open ? 1f : 0f);
+                if (done != null) {
+                    done.run();
+                }
+            }
+        });
+        a.start();
+    }
+
+    private interface ProgressSink {
+        void set(float p);
+    }
+
+    private void closeOverlaysImmediate() {
+        ccProgress = 0f;
+        libProgress = 0f;
+        if (ccLayer != null) {
+            ccLayer.setVisibility(View.GONE);
+            ccPanel.setTranslationY(0f);
+            ccScrim.setAlpha(0f);
+        }
+        if (libraryLayer != null) {
+            libraryLayer.setVisibility(View.GONE);
+            libraryContent.setTranslationY(0f);
+            libraryContent.setAlpha(1f);
+        }
+        hideKeyboard();
+    }
+
+    private void hideKeyboard() {
+        if (librarySearch == null) {
+            return;
+        }
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager)
+                        getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(librarySearch.getWindowToken(), 0);
+        }
+        librarySearch.clearFocus();
+    }
+
+    // ==================================================================
+    // APPLICATIONS
+    // ==================================================================
+    private static final class AppEntry {
+        final String label;
+        final String pkg;
+        final Drawable icon;
+        final Intent intent;
+
+        AppEntry(String label, String pkg, Drawable icon, Intent intent) {
+            this.label = label;
+            this.pkg = pkg;
+            this.icon = icon;
+            this.intent = intent;
+        }
+    }
+
+    private void loadApps() {
+        final PackageManager pm = getPackageManager();
+        new Thread(() -> {
+            List<AppEntry> list = new ArrayList<>();
+            Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> infos = pm.queryIntentActivities(main, 0);
+            String self = getPackageName();
+            for (ResolveInfo info : infos) {
+                if (info.activityInfo == null || self.equals(info.activityInfo.packageName)) {
+                    continue;
+                }
+                CharSequence cs = info.loadLabel(pm);
+                String label = cs == null ? "Application" : cs.toString().trim();
+                if (label.isEmpty()) {
+                    label = info.activityInfo.packageName;
+                }
+                ComponentName cn = new ComponentName(
+                        info.activityInfo.packageName, info.activityInfo.name);
+                Intent launch = new Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setComponent(cn)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                list.add(new AppEntry(label, info.activityInfo.packageName,
+                        info.loadIcon(pm), launch));
+            }
+            Collections.sort(list, (a, b) -> a.label.compareToIgnoreCase(b.label));
+            ui.post(() -> {
+                allApps.clear();
+                allApps.addAll(list);
+                buildHomePages();
+                buildLibraryPages(allApps, true);
+            });
+        }, "luminara-apps").start();
+    }
+
+    private void buildHomePages() {
+        homePagerTrack.removeAllViews();
+        int per = GRID_COLS * GRID_ROWS;
+        pageCount = Math.max(1, (allApps.size() + per - 1) / per);
+        for (int p = 0; p < pageCount; p++) {
+            LinearLayout page = new LinearLayout(this);
+            page.setOrientation(LinearLayout.VERTICAL);
+            for (int r = 0; r < GRID_ROWS; r++) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setClipChildren(false);
+                for (int c = 0; c < GRID_COLS; c++) {
+                    int idx = p * per + r * GRID_COLS + c;
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+                    if (idx < allApps.size()) {
+                        row.addView(appCell(allApps.get(idx), 54), lp);
+                    } else {
+                        row.addView(new View(this), lp);
+                    }
+                }
+                page.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
+            }
+            homePagerTrack.addView(page, new LinearLayout.LayoutParams(widthPx(), MATCH));
+        }
+        homePager.setPageCount(pageCount);
+        buildIndicatorDots(indicators, pageCount, 0);
+
+        // apparition en cascade de la premiere page (facon iOS)
+        if (homePagerTrack.getChildCount() > 0) {
+            View firstPage = homePagerTrack.getChildAt(0);
+            if (firstPage instanceof ViewGroup) {
+                int index = 0;
+                ViewGroup pageGroup = (ViewGroup) firstPage;
+                for (int r = 0; r < pageGroup.getChildCount(); r++) {
+                    View row = pageGroup.getChildAt(r);
+                    if (!(row instanceof ViewGroup)) {
+                        continue;
+                    }
+                    ViewGroup rowGroup = (ViewGroup) row;
+                    for (int c = 0; c < rowGroup.getChildCount(); c++) {
+                        View cell = rowGroup.getChildAt(c);
+                        // les cases vides sont de simples View sans enfant
+                        if (cell instanceof ViewGroup
+                                && ((ViewGroup) cell).getChildCount() > 0) {
+                            reveal(cell, index);
+                        }
+                        index++;
+                    }
+                }
+            }
+        }
+    }
+
+    /** Petite entree en cascade : fondu + glissement, ressort amorti. */
+    private void reveal(View v, int index) {
+        v.setAlpha(0f);
+        v.setTranslationY(dp(16));
+        v.animate().alpha(1f).translationY(0f)
+                .setStartDelay(index * 16L)
+                .setDuration(420L)
+                .setInterpolator(Easing.SPRING_SOFT)
+                .start();
+    }
+
+    private View appCell(final AppEntry entry, int iconDp) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        cell.setPadding(0, dp(6), 0, dp(6));
+
+        View icon = iconTile(entry, iconDp);
+        LinearLayout.LayoutParams ic = new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp));
+        cell.addView(icon, ic);
+
+        TextView label = text(entry.label, 11f, C_TEXT, TF_MED, Typeface.NORMAL);
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(1);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        label.setShadowLayer(dp(6), 0f, dp(1), 0x99000000);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        llp.topMargin = dp(6);
+        cell.addView(label, llp);
+
+        attachPress(cell, () -> launch(entry));
+        cell.setOnLongClickListener(v -> {
+            Easing.release(cell);
+            showAppMenu(entry);
+            return true;
+        });
+        return cell;
+    }
+
+    /** Icône avec masque continu (squircle) natif via un Outline. */
+    private View iconTile(final AppEntry entry, int sizeDp) {
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setClipToOutline(true);
+        wrap.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                float r = Math.min(v.getWidth(), v.getHeight()) * 0.235f;
+                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r);
+            }
+        });
+
+        if (entry.icon != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageDrawable(entry.icon);
+            iv.setScaleType(ImageView.ScaleType.FIT_XY);
+            wrap.addView(iv, new FrameLayout.LayoutParams(MATCH, MATCH));
+        } else {
+            TextView letter = text(entry.label.substring(0, 1).toUpperCase(Locale.FRENCH),
+                    22f, C_TEXT, TF_MED, Typeface.BOLD);
+            letter.setGravity(Gravity.CENTER);
+            letter.setBackground(roundRect(0x33FFFFFF, dp(16), 0x33FFFFFF));
+            wrap.addView(letter, new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
+        // leger reflet superieur pour l'effet "verre" des icônes
+        View sheen = new View(this);
+        sheen.setBackground(sheenDrawable());
+        wrap.addView(sheen, new FrameLayout.LayoutParams(MATCH, MATCH));
+        return wrap;
+    }
+
+    private void attachPress(final View v, final Runnable action) {
+        v.setOnTouchListener((view, ev) -> {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                Easing.press(view);
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                Easing.release(view);
+            }
+            return false;
+        });
+        v.setClickable(true);
+        v.setOnClickListener(view -> action.run());
+    }
+
+    private void attachPressScale(final View v) {
+        v.setOnTouchListener((view, ev) -> {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                Easing.press(view);
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                Easing.release(view);
+            }
+            return false;
+        });
+    }
+
+    private void launch(AppEntry entry) {
+        launch(entry.intent);
+    }
+
+    private void launch(Intent intent) {
+        closeOverlaysImmediate();
+        playHomeExit();
         try {
+            // makeCustomAnimation reste honore sur toutes les versions d'Android
+            // (contrairement a overrideActivityTransition, qui ne peut etre
+            // impose qu'a sa propre activite) : zoom + fondu facon iOS.
+            Bundle opts = ActivityOptions
+                    .makeCustomAnimation(this, R.anim.ios_open_enter, R.anim.ios_open_exit)
+                    .toBundle();
+            startActivity(intent, opts);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            playHomeEnter();
+            toast("Action indisponible sur cette ROM");
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // ANIMATION D'OUVERTURE / FERMETURE D'APP (cote accueil)
+    // ------------------------------------------------------------------
+    /**
+     * L'accueil recule (echelle 0.94 + fondu) pendant que l'application
+     * s'ouvre : le mouvement est dessine par notre fenetre, il ne depend donc
+     * ni du theme de l'app lancee ni des transitions du shell.
+     */
+    private void playHomeExit() {
+        launchedFromHome = true;
+        if (homeContent == null) {
+            return;
+        }
+        homeContent.animate().cancel();
+        homeContent.animate()
+                .scaleX(0.96f).scaleY(0.96f)
+                .alpha(0.45f)
+                .setDuration(240L)
+                .setInterpolator(Easing.IOS)
+                .start();
+    }
+
+    /** Retour a l'accueil : ressort amorti (le mouvement inverse, facon iOS). */
+    private void playHomeEnter() {
+        if (homeContent == null) {
+            return;
+        }
+        homeContent.animate().cancel();
+        homeContent.animate()
+                .scaleX(1f).scaleY(1f)
+                .alpha(1f)
+                .setDuration(440L)
+                .setInterpolator(Easing.SPRING)
+                .start();
+    }
+
+    private void launchMusic() {
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        i.setType("audio/*");
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        launch(Intent.createChooser(i, "Ouvrir la musique"));
+    }
+
+    private AppEntry resolve(Intent probe, String fallbackLabel, int fallbackIcon, int tint) {
+        try {
+            ResolveInfo ri = getPackageManager().resolveActivity(probe, 0);
+            if (ri != null && ri.activityInfo != null) {
+                Intent intent = new Intent(probe)
+                        .setComponent(new ComponentName(ri.activityInfo.packageName,
+                                ri.activityInfo.name))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                return new AppEntry(fallbackLabel, ri.activityInfo.packageName,
+                        ri.loadIcon(getPackageManager()), intent);
+            }
+        } catch (Exception ignored) {
+            // on retombe sur l'icone vectorielle
+        }
+        Drawable fallback = vectorTile(fallbackIcon, tint);
+        return new AppEntry(fallbackLabel, "", fallback, probe);
+    }
+
+    // ------------------------------------------------------------------
+    // menu contextuel d'app (appui long, facon iOS)
+    // ------------------------------------------------------------------
+    private void showAppMenu(final AppEntry entry) {
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        FrameLayout content = new FrameLayout(this);
+
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0xB3000000);
+        scrim.setOnClickListener(v -> dialog.dismiss());
+        content.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(MATCH, WRAP);
+        clp.gravity = Gravity.BOTTOM;
+        clp.setMargins(dp(12), 0, dp(12), dp(12) + insetBottom);
+        content.addView(column, clp);
+
+        FrameLayout sheet = glassBox(34f, C_DARK_SHEET, BLUR_PANEL);
+        sheet.setPadding(dp(16), dp(16), dp(16), dp(12));
+        column.addView(sheet, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        sheet.addView(inner, new FrameLayout.LayoutParams(MATCH, WRAP));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        inner.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
+        View icon = iconTile(entry, 46);
+        head.addView(icon, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        LinearLayout headText = new LinearLayout(this);
+        headText.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams htp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        htp.leftMargin = dp(14);
+        head.addView(headText, htp);
+        headText.addView(text(entry.label, 16f, C_TEXT, TF_MED, Typeface.BOLD));
+        headText.addView(text(entry.pkg.isEmpty() ? "application" : entry.pkg,
+                11f, C_SUB, TF_REG, Typeface.NORMAL));
+
+        inner.addView(sheetRow(R.drawable.ic_sun, "Infos de l'application", () -> {
+            if (!entry.pkg.isEmpty()) {
+                launch(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + entry.pkg)));
+            }
+            dialog.dismiss();
+        }));
+        inner.addView(sheetRow(R.drawable.ic_close, "Désinstaller", () -> {
+            if (!entry.pkg.isEmpty()) {
+                launch(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + entry.pkg)));
+            }
+            dialog.dismiss();
+        }));
+
+        FrameLayout cancel = glassBox(30f, C_DARK_SHEET, BLUR_PANEL);
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        cancelLp.topMargin = dp(8);
+        column.addView(cancel, cancelLp);
+        TextView cancelText = text("Annuler", 15f, C_TEXT, TF_MED, Typeface.BOLD);
+        cancelText.setGravity(Gravity.CENTER);
+        cancelText.setPadding(0, dp(16), 0, dp(16));
+        cancel.addView(cancelText, new FrameLayout.LayoutParams(MATCH, WRAP));
+        cancel.setClickable(true);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+
+        dialog.setContentView(content);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawableResource(android.R.color.transparent);
+            w.setLayout(MATCH, MATCH);
+        }
+        dialog.show();
+        Easing.appearFrom(column, dp(60));
+    }
+
+    private View sheetRow(int iconRes, String label, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(14), 0, dp(14));
+        row.addView(icon(iconRes, 18));
+        TextView t = text(label, 15f, C_TEXT, TF_REG, Typeface.NORMAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        lp.leftMargin = dp(14);
+        row.addView(t, lp);
+        row.setClickable(true);
+        row.setOnClickListener(v -> action.run());
+        return row;
+    }
+
+    // ==================================================================
+    // OUTILS MATERIELS
+    // ==================================================================
+    private void toggleTorch() {
+        if (cameraManager == null) {
+            toast("Torche indisponible");
+            return;
+        }
+        try {
+            String flash = null;
             for (String id : cameraManager.getCameraIdList()) {
-                Boolean hasFlash = cameraManager.getCameraCharacteristics(id)
+                Boolean has = cameraManager.getCameraCharacteristics(id)
                         .get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
-                if (Boolean.TRUE.equals(hasFlash)) {
-                    flashId = id;
+                if (Boolean.TRUE.equals(has)) {
+                    flash = id;
                     break;
                 }
             }
-            if (flashId == null) {
-                Toast.makeText(this, "Aucun flash detecte", Toast.LENGTH_SHORT).show();
+            if (flash == null) {
+                toast("Aucun flash détecté");
                 return;
             }
             torchOn = !torchOn;
-            cameraManager.setTorchMode(flashId, torchOn);
-            tileTorch.setText(torchOn ? "Torche\nActive" : "Torche\nEteinte");
+            cameraManager.setTorchMode(flash, torchOn);
+            refreshToggleStates();
         } catch (CameraAccessException e) {
             torchOn = false;
-            Toast.makeText(this, "Torche indisponible (camera utilisee ?)",
-                    Toast.LENGTH_SHORT).show();
+            toast("Torche occupée par une autre app");
         }
     }
 
     private void toggleRotation() {
         if (!Settings.System.canWrite(this)) {
-            openWriteSettings();
+            requestWriteSettings();
             return;
         }
         try {
@@ -738,101 +1855,381 @@ public class MainActivity extends Activity {
                     Settings.System.ACCELEROMETER_ROTATION, 0);
             Settings.System.putInt(getContentResolver(),
                     Settings.System.ACCELEROMETER_ROTATION, cur == 1 ? 0 : 1);
-        } catch (Exception ignored) { }
-        syncControlState();
+        } catch (Exception ignored) {
+        }
+        refreshToggleStates();
     }
 
-    private void openWriteSettings() {
+    private void requestWriteSettings() {
+        toast("Autoriser la modification des réglages système");
         try {
-            Intent intent = new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                    Uri.parse("package:" + getPackageName()));
-            startActivity(intent);
-        } catch (Exception e) {
-            Toast.makeText(this, "Parametre inaccessible", Toast.LENGTH_SHORT).show();
+            startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception ignored) {
         }
     }
 
-    private void openWifiPanel() {
+    private void openPanel(String panel, String fallback) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startActivity(new Intent(Settings.Panel.ACTION_WIFI)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            startActivity(new Intent(panel).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        } catch (Exception ignored) {
+        }
+        launch(new Intent(fallback));
+    }
+
+    // ==================================================================
+    // HORLOGE / BATTERIE
+    // ==================================================================
+    private void updateClocks() {
+        Date now = new Date();
+        String hhmm = new SimpleDateFormat("HH:mm", Locale.FRENCH).format(now);
+        String dayName = new SimpleDateFormat("EEEE", Locale.FRENCH).format(now);
+        String dateLong = new SimpleDateFormat("d MMMM", Locale.FRENCH).format(now);
+        String dateFull = new SimpleDateFormat("EEEE d MMMM", Locale.FRENCH).format(now);
+
+        View t = findTagged(statusRow, "status-time");
+        if (t instanceof TextView) {
+            ((TextView) t).setText(hhmm);
+        }
+        if (widgetDay != null) {
+            widgetDay.setText(dayName);
+        }
+        if (widgetDate != null) {
+            widgetDate.setText(dateLong);
+        }
+        if (lockTime != null) {
+            lockTime.setText(hhmm);
+        }
+        if (lockDate != null) {
+            lockDate.setText(dateFull);
+        }
+    }
+
+    private void updateBattery(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        int level = intent.getIntExtra("level", -1);
+        int scale = intent.getIntExtra("scale", 100);
+        int status = intent.getIntExtra("status", 0);
+        if (level < 0 || scale <= 0) {
+            return;
+        }
+        int pct = Math.round(level * 100f / scale);
+        boolean charging = status == 2 || status == 5;
+        String txt = pct + " %" + (charging ? " ⚡" : "");
+        if (statusBattery != null) {
+            statusBattery.setText(txt);
+        }
+        if (widgetBattery != null) {
+            widgetBattery.setText("🔋 " + txt);
+        }
+        if (lockBattery != null) {
+            lockBattery.setText("Batterie " + txt);
+        }
+        if (statusBatteryIcon != null) {
+            statusBatteryIcon.setColorFilter(pct <= 15 ? C_RED : C_TEXT);
+        }
+    }
+
+    // ==================================================================
+    // PAGINATION (personnalisee, ressort natif)
+    // ==================================================================
+    private void buildIndicatorDots(LinearLayout container, int count, int active) {
+        if (container == null) {
+            return;
+        }
+        container.removeAllViews();
+        for (int i = 0; i < count; i++) {
+            View dot = new View(this);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(i == active ? C_TEXT : 0x66FFFFFF);
+            dot.setBackground(g);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(6), dp(6));
+            lp.setMargins(dp(4), 0, dp(4), 0);
+            container.addView(dot, lp);
+        }
+    }
+
+    private void highlightDots(LinearLayout container, float pageFloat) {
+        if (container == null) {
+            return;
+        }
+        int n = container.getChildCount();
+        if (n == 0) {
+            return;
+        }
+        for (int i = 0; i < n; i++) {
+            View dot = container.getChildAt(i);
+            float dist = Math.abs(i - pageFloat);
+            float a = Math.max(0f, 1f - dist);
+            int alpha = 0x66 + Math.round((0xFF - 0x66) * a);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor((alpha << 24) | 0x00FFFFFF);
+            dot.setBackground(g);
+        }
+    }
+
+    private void updateIndicators(float offsetPx) {
+        highlightDots(indicators, offsetPx / Math.max(1f, widthPx()));
+    }
+
+    /** Conteneur de pages horizontal : glissement + projection de vitesse. */
+    private static final class Pager extends FrameLayout {
+
+        interface Listener {
+            void onPageChanged(int page, float offsetPx);
+        }
+
+        private final int slop;
+        private final int fling;
+        private View track;
+        private Listener listener;
+        private int pageWidth = 1;
+        private int pageCount = 1;
+        private int currentPage = 0;
+
+        private float downX;
+        private float downY;
+        private float startOffset;
+        private boolean dragging;
+        private VelocityTracker tracker;
+        private ValueAnimator settleAnim;
+
+        Pager(Context context) {
+            super(context);
+            slop = ViewConfiguration.get(context).getScaledTouchSlop();
+            fling = (int) (ViewConfiguration.get(context).getScaledMinimumFlingVelocity() * 1.2f);
+            setClipChildren(false);
+            setClipToPadding(false);
+        }
+
+        void setTrack(View v) {
+            track = v;
+        }
+
+        void setListener(Listener l) {
+            listener = l;
+        }
+
+        void setPageCount(int count) {
+            pageCount = Math.max(1, count);
+            applyOffset(offset());
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (w > 0) {
+                pageWidth = w;
+            }
+        }
+
+        private float offset() {
+            return track == null ? 0f : -track.getTranslationX();
+        }
+
+        private void applyOffset(float px) {
+            if (track == null) {
                 return;
             }
-        } catch (Exception ignored) { }
-        launchIntent(new Intent(Settings.ACTION_WIFI_SETTINGS));
-    }
+            float max = (pageCount - 1) * (float) pageWidth;
+            float clamped;
+            if (px < 0f) {
+                clamped = px * 0.30f;                       // resistance elastique
+            } else if (px > max) {
+                clamped = max + (px - max) * 0.30f;
+            } else {
+                clamped = px;
+            }
+            track.setTranslationX(-clamped);
+            currentPage = Math.round(clamped / pageWidth);
+            if (listener != null) {
+                listener.onPageChanged(currentPage, clamped);
+            }
+        }
 
-    private void requestPowerAction(boolean shutdown) {
-        // REBOOT / DEVICE_POWER sont des permissions signature|privileged :
-        // en APK classique l'appel echoue proprement, il faut l'integration ROM.
-        try {
-            Intent intent = new Intent(shutdown
-                    ? "android.intent.action.ACTION_REQUEST_SHUTDOWN"
-                    : Intent.ACTION_REBOOT);
-            intent.putExtra("shutdown", shutdown);
-            startActivity(intent);
-        } catch (Exception e) {
-            Toast.makeText(this, shutdown
-                    ? "Eteindre : necessite l'integration ROM"
-                    : "Redemarrer : necessite l'integration ROM",
-                    Toast.LENGTH_SHORT).show();
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    startOffset = offset();
+                    dragging = false;
+                    if (tracker == null) {
+                        tracker = VelocityTracker.obtain();
+                    }
+                    tracker.clear();
+                    tracker.addMovement(ev);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (tracker != null) {
+                        tracker.addMovement(ev);
+                    }
+                    float dx = ev.getX() - downX;
+                    float dy = ev.getY() - downY;
+                    if (!dragging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.25f) {
+                        dragging = true;
+                        return true;
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    break;
+                default:
+                    break;
+            }
+            return dragging;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getX();
+                    startOffset = offset();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (tracker != null) {
+                        tracker.addMovement(ev);
+                    }
+                    applyOffset(startOffset + (downX - ev.getX()));
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    float velocity = 0f;
+                    if (tracker != null) {
+                        tracker.addMovement(ev);
+                        tracker.computeCurrentVelocity(1000);
+                        velocity = tracker.getXVelocity();
+                        tracker.recycle();
+                        tracker = null;
+                    }
+                    // projection de la vitesse : inertie naturelle
+                    float projected = offset() - velocity * 0.14f;
+                    int target = Math.round(projected / pageWidth);
+                    target = Math.max(0, Math.min(pageCount - 1, target));
+                    settleTo(target);
+                    return true;
+                default:
+                    return super.onTouchEvent(ev);
+            }
+        }
+
+        private void settleTo(final int targetPage) {
+            if (track == null) {
+                return;
+            }
+            final float from = offset();
+            final float to = targetPage * (float) pageWidth;
+            if (Math.abs(to - from) < 1f) {
+                applyOffset(to);
+                return;
+            }
+            if (settleAnim != null) {
+                settleAnim.cancel();
+            }
+            ValueAnimator anim = ValueAnimator.ofFloat(from, to);
+            anim.setDuration(420L);
+            anim.setInterpolator(Easing.SPRING_SOFT);
+            anim.addUpdateListener(a -> applyOffset((float) a.getAnimatedValue()));
+            settleAnim = anim;
+            anim.start();
         }
     }
 
-    // ============================================================
-    // horloge
-    // ============================================================
-    private void updateClock() {
-        Date now = new Date();
-        String time = new SimpleDateFormat("HH:mm", Locale.FRENCH).format(now);
-        String date = new SimpleDateFormat("EEEE d MMMM", Locale.FRENCH).format(now);
-        if (clockBig != null) clockBig.setText(time);
-        if (clockSmall != null) clockSmall.setText(time);
-        if (lockClock != null) lockClock.setText(time);
-        if (dateText != null) dateText.setText(date);
-        if (lockDate != null) lockDate.setText(date);
+    // ==================================================================
+    // FABRIQUES DE VUES
+    // ==================================================================
+    private FrameLayout glassBox(float radiusDp, int tint, float blurDp) {
+        FrameLayout frame = new FrameLayout(this);
+        if (blurDp > 0f && wallpaper != null) {
+            // verre depoli : la scene du fond, floutee par le GPU, sous la teinte
+            frame.addView(new BackdropView(this, wallpaper, dp(blurDp), dp(radiusDp)),
+                    new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
+        GlassView glass = new GlassView(this);
+        glass.radius(radiusDp).tint(tint);
+        frame.addView(glass, new FrameLayout.LayoutParams(MATCH, MATCH));
+        frame.setClipChildren(false);
+        return frame;
     }
 
-    // ============================================================
-    // helpers graphiques
-    // ============================================================
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
+    private void collectBackdrops(View root, List<BackdropView> out) {
+        if (root instanceof BackdropView) {
+            out.add((BackdropView) root);
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectBackdrops(group.getChildAt(i), out);
+            }
+        }
     }
 
-    private FrameLayout.LayoutParams match() {
-        return new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    /** Un flou par frame coute cher : suspendu pendant les transitions. */
+    private void setBackdropsActive(List<BackdropView> list, boolean active) {
+        for (int i = 0; i < list.size(); i++) {
+            list.get(i).setBlurActive(active);
+        }
     }
 
-    private TextView label(String text, int sp, int color, boolean bold) {
+    private TextView text(String value, float sizeSp, int color, Typeface tf, int style) {
         TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(sp);
+        t.setText(value);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
         t.setTextColor(color);
-        if (bold) {
-            t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        }
+        t.setTypeface(tf, style);
+        t.setIncludeFontPadding(false);
         return t;
     }
 
-    private TextView pillButton(String text, int fill, int textColor) {
-        TextView b = label(text, 14, textColor, true);
-        b.setGravity(Gravity.CENTER);
-        b.setBackground(roundRect(fill, dp(24)));
-        b.setPadding(dp(16), dp(10), dp(16), dp(10));
-        b.setClickable(true);
-        b.setFocusable(true);
-        return b;
+    private ImageView icon(int res, int sizeDp) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(res);
+        iv.setColorFilter(C_TEXT);
+        int px = dp(sizeDp);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(px, px));
+        return iv;
     }
 
-    private GradientDrawable roundRect(int fill, int radiusPx) {
+    private LinearLayout.LayoutParams glyphLp(int sizeDp, int marginStartDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
+        lp.leftMargin = dp(marginStartDp);
+        return lp;
+    }
+
+    private LinearLayout.LayoutParams topMargin(int dpValue) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.topMargin = dp(dpValue);
+        return lp;
+    }
+
+    private View roundGlassButton(int iconRes, View.OnClickListener click) {
+        FrameLayout f = glassBox(27f, 0x26FFFFFF, BLUR_SOFT);
+        ImageView iv = icon(iconRes, 20);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(20), dp(20));
+        lp.gravity = Gravity.CENTER;
+        f.addView(iv, lp);
+        f.setClickable(true);
+        f.setOnClickListener(click);
+        attachPressScale(f);
+        return f;
+    }
+
+    private GradientDrawable roundRect(int fill, int radiusPx, int stroke) {
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.RECTANGLE);
         g.setColor(fill);
         g.setCornerRadius(radiusPx);
-        g.setStroke(dp(1), Color.argb(70, 255, 255, 255));
+        if (stroke != 0) {
+            g.setStroke(Math.max(1, dp(0.8f)), stroke);
+        }
         return g;
     }
 
@@ -840,15 +2237,50 @@ public class MainActivity extends Activity {
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColor(fill);
-        g.setStroke(dp(1), Color.argb(70, 255, 255, 255));
         return g;
     }
 
-    private GradientDrawable gradientBg() {
-        GradientDrawable g = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.rgb(46, 28, 92), Color.rgb(24, 16, 54), Color.rgb(9, 7, 24)});
-        g.setGradientType(GradientDrawable.LINEAR_GRADIENT);
-        return g;
+    private GradientDrawable dimGradient() {
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x66000000, 0x22000000, 0x99000000});
+    }
+
+    /** Reflet superieur des icônes (voile tres clair, non intrusif). */
+    private GradientDrawable sheenDrawable() {
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x1FFFFFFF, 0x00FFFFFF});
+    }
+
+    /** Tuile vectorielle de secours si une app systeme n'est pas resolvable. */
+    private Drawable vectorTile(int res, int tint) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{tint, 0xFF2A1B5E});
+        g.setCornerRadius(dp(16));
+        Drawable d = getDrawable(res);
+        if (d == null) {
+            return g;
+        }
+        d = d.mutate();
+        d.setTint(Color.WHITE);
+        android.graphics.drawable.LayerDrawable layers = new android.graphics.drawable.LayerDrawable(
+                new Drawable[]{g, d});
+        layers.setLayerInset(1, dp(14), dp(14), dp(14), dp(14));
+        return layers;
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private int widthPx() {
+        return getResources().getDisplayMetrics().widthPixels;
+    }
+
+    private int getWindowHeightPx() {
+        return getResources().getDisplayMetrics().heightPixels;
     }
 }

@@ -1,77 +1,100 @@
-# Luminara sur Evolution X Android 16 (Pixel 9 Pro / caiman)
+# Luminara sur Evolution X (Android 16) — launcher APK
 
-> Deux pistes coexistent dans ce dépôt :
-> - **Luminara Linux** (d'origine) : kernel mainline + rootfs Alpine + UI pygame (`scripts/`, `gui-overlay/`) — inchangée, build CI verte.
-> - **Luminara pour ROM Android** (ce document) : launcher Android + intégration Evolution X.
+> **Décision de projet (v4).** On abandonne la piste « système / ROM compilée »
+> pour ce dépôt et on se concentre sur **un seul livrable : un launcher en APK**
+> qui reproduit iOS 27 (Liquid Glass) sur une **Evolution X Android 16**, en
+> s'appuyant sur les animations natives d'Android.
 >
-> On ne supprime pas la première piste : la ROM Android se construit sur une machine dédiée (~250 Go, 64 Go RAM), pas dans l'environnement de ce dépôt. Le launcher, lui, se compile en APK dès maintenant.
+> Conséquence : rien à compiler côté ROM, rien à flasher. L'APK s'installe et
+> se choisit comme application d'accueil.
 
-## 1. La base : Evolution X pour caiman
+---
 
-- Builds officiels Evolution X Android 16 pour le Pixel 9 Pro (`caiman`) : dernière version 11.7 (3 mai 2026), GApps inclus — mais référencée comme **plus maintenue** à ce jour. Les sources restent la base de travail.
-- Sources : manifest `Evolution-X/manifest`, branche **`bka`** (= Android 16, AOSP `android-16.0.0_r4`, base LineageOS 23.2).
-- Cible de build : `lunch lineage_caiman-bp2a-userdebug` (BP2A = Android 16 QPR0 ; BP3A = QPR1, BP4A = QPR2), puis `m evolution`.
-- Arbres d'appareil : `device/google/caimito` + `device/google/zumapro` + kernels Tensor, synchronisés via les dépendances du device tree.
-- Prérequis machine (wiki Evolution X) : Ubuntu 22.04+, 12+ cœurs, 64 Go RAM recommandés, **~250 Go libres sur ext4**.
-- Script fourni : `rom/build_evolutionx.sh` (sync + lunch + build, sur ta machine).
+## 1. Pourquoi un APK suffit (et où sont les limites)
 
-## 2. Le launcher Luminara (livré ici)
+Un launcher, c'est l'application qui répond à `Intent.CATEGORY_HOME`. Elle
+dessine l'accueil, la bibliothèque d'apps, et lance les applications. C'est
+exactement l'expérience « écran d'accueil iOS » : on peut la reproduire
+fidèlement en APK, **avec les vraies animations du framework**.
 
-`android-launcher/` — application Android autonome (Java, vues natives, aucune dépendance) :
+Ce qu'un APK ne possède pas, parce que ça appartient au système :
 
-- Accueil « Lumen Glass » (design original) : dégradé, horloge, recherche, grille d'apps avec icônes verre, dock Téléphone/Messages/Photos/Réglages.
-- **Centre de contrôle interne au launcher** : tuiles Wi-Fi / Bluetooth / avion / torche / rotation, sliders luminosité et volume réels, verrouillage visuel, réglages, boutons arrêt/redémarrage (qui ne marchent qu'en ROM intégrée, permissions privilégiées).
-- Écran de verrouillage visuel (glisser vers le haut) interne au launcher.
-- Build : workflow GitHub **Build Luminara Launcher** → APK en artifact, Release sur tag `launcher-v*`.
+- l'écran de verrouillage (Keyguard → `SystemUI`) ;
+- le panneau de réglages rapides et le volet notifications (`SystemUI`) ;
+- les gestes « récents » (QuickStep, fourni par Launcher3 du système) ;
+- les bascules matérielles privilégiées (Wi-Fi/BT/avion en un tap, reboot).
 
-Installation sur Evolution X déjà flashée : installer l'APK, puis
-*Paramètres → Applications → Applications par défaut → Application d'accueil → Luminara*.
+Le launcher embarqué ici **assume** ces limites : il masque la barre d'état
+système pour dessiner la sienne (style iOS), propose son propre centre de
+contrôle et un écran de verrouillage de démonstration, et délègue au système
+ce qui doit l'être (panneaux Wi-Fi/Bluetooth, désinstallation, infos d'app).
 
-## 3. Intégration profonde dans la ROM (phase suivante)
+## 2. Cible : Evolution X, Android 16
 
-Un APK, même défini comme accueil par défaut, ne remplace ni le panneau
-de réglages rapides (QS), ni l'écran de verrouillage (Keyguard), ni les
-animations système : tout ça vit dans **SystemUI** et le **framework**
-(WindowManager/Shell), côté sources de la ROM.
+- Appareil de référence : Pixel 9 Pro (`caiman`), ROM Evolution X A16.
+- `minSdk 31` (Android 12, premier niveau avec le flou d'arrière-plan natif),
+  `targetSdk 35`, testé côté build avec l'AGP 8.7.3 / Gradle 8.9 de la CI.
+- Sur Android 16 (API 36), toutes les API utilisées existent : flou
+  `RenderNode`, retour prédictif, insets edge-to-edge, `OnBackInvokedCallback`.
+- Fonctionne aussi sur LineageOS 23, PixelOS, ou AOSP : aucune dépendance à
+  une surcouche.
 
-Pour aller au bout, sur une machine de build :
+## 3. Installation
 
-1. Compiler Evolution X (section 1) avec nos propres clés de signature.
-2. Embarquer le launcher en **priv-app** signée platform :
-   `vendor/luminara/priv-app/LuminaraLauncher/` + `rom/privapp-permissions-org.luminara.launcher.xml`.
-3. Définir Luminara comme accueil par défaut via un overlay
-   (`config_defaultHomeApp` dans un RRO du device caimito).
-4. **Forker SystemUI** pour remplacer le panneau QS et Keyguard par des
-   vues Luminara glass, branchées sur les vraies API Android
-   (Bluetooth/Wi-Fi via les services système, luminosité, contrôles média...).
-   C'est le gros morceau : plusieurs semaines de travail au rythme d'1 à 2 jours/semaine, ou 2-4 semaines à temps plein.
-5. Navigation gestuelle « récents » : partir d'un fork **Launcher3/QuickStep**
-   pour conserver gestes et animations de retour prêtes à l'emploi, puis
-   relooker l'UI par-dessus. Un launcher from scratch perd QuickStep.
-6. Apps « Luminara » profondes (composer, messages, photos, notes...) :
-   en ROM, ce sont des apps système sœurs (module par module), pas des
-   écrans du launcher. Le launcher actuel lance les apps Android stock
-   correspondantes (Dialer, Messages, Galerie, Paramètres).
+```bash
+# récupérer l'APK (artifact CI ou release)
+adb install -r luminara-launcher.apk
 
-## 4. Play Integrity / Snapchat : rappel honnête
+# le définir comme accueil par défaut
+adb shell cmd package set-home-activity org.luminara.launcher/.MainActivity
+# ou à la main : Paramètres → Applications → Applications par défaut
+```
 
-Même sur Evolution X, **rien ne garantit** Snapchat ou les apps bancaires :
+Au premier lancement, le système demande de choisir l'application d'accueil :
+sélectionner **Luminara**, puis « Toujours ».
 
-- La ROM intègre des options de *component spoofing* rapportées comme
-  passant Basic/Device à un moment donné, Strong seulement avec un
-  keybox non révoqué — et le mainteneur indique que Google a révoqué les
-  clés utilisées, sans garantie de durée.
-- Les retours Snapchat sont contradictoires selon les versions/périodes.
-- Bootloader déverrouillé + ROM non certifiée = échec structurel du
-  niveau Strong. Aucun launcher ne change ça.
+## 4. Ce que contient l'APK
 
-Le launcher et la ROM ci-dessus améliorent l'expérience et la
-compatibilité générale des apps Android natives ; ils ne « débloquent »
-pas les attestations Google.
+Voir `android-launcher/README.md` (détail complet). En résumé :
 
-## 5. Ce qui reste à faire (ordre)
+| Écran | Contenu |
+|---|---|
+| Accueil | barre d'état iOS, widget Aujourd'hui (verre), grille 4×5 paginée, dock de verre |
+| App Library | glissement vers le haut, recherche, pagination |
+| Centre de contrôle | glissement vers le bas, tuiles, sliders luminosité/volume réels, torche |
+| Verrouillage | horloge géante, widgets, torche, appareil photo, glissement vers le haut |
+| Menu d'app | appui long : infos, désinstaller |
 
-- [ ] Tester l'APK du launcher sur un vrai caiman sous Evolution X/LineageOS
-- [ ] Base Launcher3/QuickStep pour les gestes « récents »
-- [ ] Patches SystemUI (QS + Keyguard glass) + build ROM sur machine dédiée
-- [ ] Apps système Luminara (téléphone/messages/photos/notes) en modules séparés
+## 5. Animations : natives, pas simulées
+
+- **Ouverture/fermeture d'app** : `ActivityOptions.makeCustomAnimation` +
+  `windowAnimationStyle` du thème (`res/anim/ios_*.xml`) — la fenêtre entre en
+  zoom 92 % → 100 % et l'accueil recule à 95 %, exactement le mouvement iOS.
+- **Verre dépoli** : `RenderEffect.createBlurEffect` sur un calque
+  `BackdropView` (le fond redessiné à la position de la carte) — le GPU floute
+  réellement, et le flou est suspendu pendant les transitions (comme le fait
+  le système) pour rester fluide.
+- **Ressorts** : `Easing.spring(t, ζ, ω)` implémente la réponse d'un ressort
+  amorti sous-amorti, appliquée par `ViewPropertyAnimator` (RenderThread).
+- **Gestes** : suivi 1:1 du doigt + projection de vitesse (`VelocityTracker`),
+  puis convergence par ressort — la même mécanique que le panneau iOS.
+
+## 6. Si un jour on veut aller plus loin (hors périmètre)
+
+Un remplacement *complet* (écran verrou + QS + gestes système) exigerait :
+
+1. une ROM compilée avec nos clés (`Evolution-X/manifest`, branche `bka`) ;
+2. le launcher en `priv-app` signé plateforme
+   (`rom/privapp-permissions-org.luminara.launcher.xml`) ;
+3. un fork de `SystemUI` pour Keyguard et QS ;
+4. un overlay `config_defaultHomeApp`.
+
+C'est un chantier de plusieurs semaines et il n'apporte rien à l'objectif
+« avoir un accueil iOS 27 utilisable » : l'APK le fait déjà.
+
+## 7. Reste à faire
+
+- [ ] Tester l'APK sur un caiman réel sous Evolution X A16 (retours d'écran)
+- [ ] Régler les éventuels décalages de densité sur écrans très hauts
+- [ ] Widgets d'apps réels (`AppWidgetHost`) pour remplacer les widgets internes
+- [ ] Raccourcis dynamiques (appui long → actions de l'app via `ShortcutManager`)

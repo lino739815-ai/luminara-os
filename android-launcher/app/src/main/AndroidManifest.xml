@@ -7,6 +7,8 @@
     <uses-permission
         android:name="android.permission.BLUETOOTH_CONNECT"
         tools:targetApi="31" />
+    <!-- torche (CameraManager.setTorchMode) -->
+    <uses-permission android:name="android.permission.FLASHLIGHT" />
     <!-- luminosite manuelle / rotation : demande speciale accordee par l'utilisateur -->
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
@@ -35,7 +37,12 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:stateNotNeeded="true">
+            android:stateNotNeeded="true"
+            android:screenOrientation="portrait"
+            android:excludeFromRecents="true"
+            android:enableOnBackInvokedCallback="true"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
