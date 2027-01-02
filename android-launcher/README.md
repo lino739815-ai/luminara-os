@@ -137,7 +137,31 @@ Autorisations utiles (demandées par le système, jamais contournées) :
 
 ---
 
-## 4. Ce qui marche / ce qui ne peut pas marcher en APK
+## 4. Si le launcher plante (diagnostic sans PC)
+
+Une app d'accueil qui plante renvoie en boucle sur l'accueil : le launcher est
+donc conçu pour **se diagnostiquer lui-même**.
+
+1. Chaque exception non rattrapée est écrite dans
+   `Android/data/org.luminara.launcher/files/luminara-crash.txt`.
+2. Au démarrage suivant, ce rapport est **affiché à l'écran**, en monospace,
+   avec trois boutons :
+   - **Copier le rapport** → presse-papiers (à coller ici) ;
+   - **Mode sans échec** → relance sans fond animé ni flou GPU ;
+   - **Réessayer** → relance normalement.
+3. Le démarrage est découpé en **étapes isolées** (fond, accueil, verrou,
+   bibliothèque, centre de contrôle, insets). Si une étape casse, le launcher
+   s'ouvre quand même et affiche un **bandeau rouge** avec l'étape fautive
+   (appuyer dessus le copie).
+
+Avec un PC, la version courte :
+
+```bash
+adb logcat -b crash -d            # la pile d'appels du dernier plantage
+adb logcat | grep -i luminara     # ou en direct
+```
+
+## 5. Ce qui marche / ce qui ne peut pas marcher en APK
 
 ### Marche
 - Lancement de toutes les apps, iconographie réelle, menus d'app.
@@ -161,7 +185,7 @@ launcher en `priv-app` signé plateforme + un fork de `SystemUI`.
 
 ---
 
-## 5. Personnaliser
+## 6. Personnaliser
 
 Tout est centralisé dans `MainActivity` :
 

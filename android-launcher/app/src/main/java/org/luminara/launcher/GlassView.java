@@ -136,6 +136,15 @@ public class GlassView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        try {
+            drawGlass(canvas);
+        } catch (Throwable t) {
+            // un souci de rendu ne doit jamais fermer le launcher
+            android.util.Log.e("Luminara", "GlassView.onDraw", t);
+        }
+    }
+
+    private void drawGlass(Canvas canvas) {
         int w = getWidth();
         int h = getHeight();
         if (w == 0 || h == 0) {

@@ -67,7 +67,11 @@ public class AuroraWallpaper extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        drawScene(canvas);
+        try {
+            drawScene(canvas);
+        } catch (Throwable t) {
+            android.util.Log.e("Luminara", "AuroraWallpaper.onDraw", t);
+        }
     }
 
     /**
