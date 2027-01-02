@@ -85,7 +85,7 @@ jobs:
             gh release create "$TAG" out-apk/*.apk \
               --repo "$GITHUB_REPOSITORY" \
               --title "Luminara Launcher $TAG (Android)" \
-              --notes "APK du launcher Luminara, style iOS 27 / Liquid Glass, animations natives Android (fenetres, ressorts, flou RenderNode). A installer sur Evolution X Android 16 (Pixel 9 Pro caiman) ou tout Android 12+, puis choisir comme application d'accueil par defaut." \
+              --notes "APK du launcher Luminara, design original en verre dépoli, animations natives Android (fenetres, ressorts, flou RenderNode). A installer sur Evolution X Android 16 (Pixel 9 Pro caiman) ou tout Android 12+, puis choisir comme application d'accueil par defaut." \
             || { echo "::error::gh release create a echoue"; exit 1; }
           fi
 

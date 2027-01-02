@@ -8,7 +8,7 @@ import android.view.animation.PathInterpolator;
  * Physique d'animation : ressorts amortis et courbes systeme.
  *
  * Toutes les animations du launcher passent par ces interpolateurs, ce qui
- * donne le meme "feeling" que les animations natives d'iOS 27 (ouverture
+ * donne le meme "feeling" que les animations natives d'design original Luminara (ouverture
  * d'app, centre de controle, app library) tout en restant executes par le
  * Choreographer / RenderThread d'Android (donc 100% natif, fluide 120 Hz).
  */
@@ -88,5 +88,19 @@ public final class Easing {
         v.setTranslationY(dy);
         v.animate().alpha(1f).translationY(0f)
                 .setDuration(380).setInterpolator(SPRING_SOFT).start();
+    }
+
+    /** Attache le feedback d'appui (contraction + ressort) a une vue. */
+    public static void attachPress(final View v) {
+        v.setOnTouchListener((view, ev) -> {
+            int a = ev.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) {
+                press(view);
+            } else if (a == android.view.MotionEvent.ACTION_UP
+                    || a == android.view.MotionEvent.ACTION_CANCEL) {
+                release(view);
+            }
+            return false;
+        });
     }
 }

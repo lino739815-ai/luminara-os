@@ -12,9 +12,9 @@ import android.util.AttributeSet;
 import android.view.View;
 
 /**
- * Carte « Liquid Glass » rendue nativement (Canvas + RenderNode).
+ * Carte « verre dépoli » rendue nativement (Canvas + RenderNode).
  *
- * Reproduit le materiau de iOS 27 :
+ * Reproduit le materiau de design original Luminara :
  *  - le flou d'arriere-plan est fourni par {@link BackdropView} (RenderEffect),
  *    place sous cette vue : ici on ne dessine que la teinte, le bord et le reflet,
  *  - teinte de verre multicouche,

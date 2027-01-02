@@ -8,7 +8,7 @@ import android.graphics.Shader;
 import android.view.View;
 
 /**
- * Fond flou d'une carte de verre — le « backdrop » du Liquid Glass.
+ * Fond flou d'une carte de verre — le « backdrop » du verre dépoli.
  *
  * Le launcher dessine lui-meme son fond d'ecran ({@link AuroraWallpaper}).
  * Cette vue redessine exactement la meme scene, decalee de facon a ce que le
