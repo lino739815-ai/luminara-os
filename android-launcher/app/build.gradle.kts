@@ -14,8 +14,8 @@ android {
         // 31 = premier niveau avec le flou d'arriere-plan natif (RenderEffect)
         minSdk = 31
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 5
+        versionName = "1.2.0"
     }
 
     buildTypes {

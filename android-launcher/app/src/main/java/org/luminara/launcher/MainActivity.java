@@ -68,8 +68,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Luminara Launcher — APK autonome, style iOS 27 / Liquid Glass,
- * optimise pour Evolution X (Android 16).
+ * Luminara Launcher — APK autonome : launcher + apps systeme originales,
+ * design en verre depoli inspire d'iOS 27, optimise pour Evolution X (Android 16).
  *
  * Philosophie : aucune dependance, aucun asset bitmap, tout est dessine par
  * les primitives natives d'Android.
@@ -77,7 +77,7 @@ import java.util.Locale;
  *   - verre : {@link GlassView} (flou d'arriere-plan RenderNode + reflets) ;
  *   - animations : interpolateurs ressort ({@link Easing}) executes par le
  *     RenderThread du framework + animations de fenetres natives declarees
- *     dans le theme (ouverture/fermeture d'app facon iOS) ;
+ *     dans le theme (ouverture/fermeture d'app facon verre dépoli) ;
  *   - gestes : glissement vertical natif (centre de controle / app library),
  *     pagination horizontale, retour predictif du framework.
  *
@@ -160,6 +160,19 @@ public class MainActivity extends Activity {
     private LinearLayout ccInner;
     private SeekBar brightnessSeek;
     private SeekBar volumeSeek;
+
+    // Dynamic Island + Spotlight + Notifications (design original Luminara)
+    private FrameLayout island;
+    private TextView islandText;
+    private boolean islandExpanded = false;
+    private FrameLayout spotlightLayer;
+    private LinearLayout spotlightContent;
+    private EditText spotlightSearch;
+    private LinearLayout spotlightResults;
+    private FrameLayout notifLayer;
+    private LinearLayout notifContent;
+    private float spotProgress = 0f;
+    private float notifProgress = 0f;
 
     private Toggle twWifi;
     private Toggle twBluetooth;
@@ -256,7 +269,7 @@ public class MainActivity extends Activity {
             stage("transition", () -> {
                 if (Build.VERSION.SDK_INT >= 34) {
                     overrideActivityTransition(OVERRIDE_TRANSITION_OPEN,
-                            R.anim.ios_open_enter, R.anim.ios_open_exit);
+                            R.anim.luminara_open_enter, R.anim.luminara_open_exit);
                 }
             });
             stage("applications", this::loadApps);
@@ -482,7 +495,7 @@ public class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        // a l'accueil, "retour" ne ferme jamais le launcher (comportement iOS)
+        // a l'accueil, "retour" ne ferme jamais le launcher (comportement Luminara)
         handleBack();
     }
 
@@ -493,6 +506,18 @@ public class MainActivity extends Activity {
         }
         if (libProgress > 0.01f) {
             animateLibrary(false);
+            return true;
+        }
+        if (spotProgress > 0.01f) {
+            animateSpotlight(false);
+            return true;
+        }
+        if (notifProgress > 0.01f) {
+            animateNotifications(false);
+            return true;
+        }
+        if (islandExpanded) {
+            toggleIsland(false);
             return true;
         }
         return false;
@@ -508,7 +533,7 @@ public class MainActivity extends Activity {
             w.setNavigationBarContrastEnforced(false);
             w.setStatusBarContrastEnforced(false);
         }
-        // barre d'etat masquee : le launcher dessine la sienne, facon iOS
+        // barre d'etat masquee : le launcher dessine la sienne, facon verre dépoli
         WindowInsetsController c = w.getInsetsController();
         if (c != null) {
             c.hide(WindowInsets.Type.statusBars());
@@ -554,6 +579,16 @@ public class MainActivity extends Activity {
             ccLayer = buildControlCenter();
             root.addView(ccLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
             collectBackdrops(ccLayer, ccBackdrops);
+        });
+
+        stage("spotlight", () -> {
+            spotlightLayer = buildSpotlight();
+            root.addView(spotlightLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
+        });
+
+        stage("notifications", () -> {
+            notifLayer = buildNotifications();
+            root.addView(notifLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
         });
 
         stage("insets", () -> root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -637,6 +672,14 @@ public class MainActivity extends Activity {
 
         column.addView(statusRow, new LinearLayout.LayoutParams(MATCH, WRAP));
 
+        // --- Dynamic Island (pilule centrale, design original Luminara)
+        island = buildIsland();
+        LinearLayout islandWrap = new LinearLayout(this);
+        islandWrap.setOrientation(LinearLayout.HORIZONTAL);
+        islandWrap.setGravity(Gravity.CENTER);
+        islandWrap.addView(island, new LinearLayout.LayoutParams(WRAP, WRAP));
+        column.addView(islandWrap, topMargin(2));
+
         // --- widget "Aujourd'hui" (donnees reelles)
         column.addView(buildTodayWidget(), topMargin(10));
 
@@ -648,7 +691,7 @@ public class MainActivity extends Activity {
         homePager.addView(homePagerTrack, new FrameLayout.LayoutParams(MATCH, MATCH));
         homePager.setTrack(homePagerTrack);
         homePager.setListener((page, offsetPx) -> {
-            // parallaxe discret du fond : profondeur facon iOS, sans bord visible
+            // parallaxe discret du fond : profondeur facon verre dépoli, sans bord visible
             if (wallpaper != null) {
                 float pageOffset = offsetPx / Math.max(1f, widthPx());
                 wallpaper.setScaleX(1.08f);
@@ -712,8 +755,358 @@ public class MainActivity extends Activity {
         row.addView(widgetBattery);
 
         card.setClickable(true);
-        card.setOnClickListener(v -> animateControl(true));
+        card.setOnClickListener(v -> animateNotifications(true));
         return card;
+    }
+
+    // ------------------------------------------------------------------
+    // DYNAMIC ISLAND (pilule centrale, design original)
+    // ------------------------------------------------------------------
+    private FrameLayout buildIsland() {
+        FrameLayout pill = new FrameLayout(this);
+        pill.setBackground(roundRect(0xFF000000, dp(20), 0x33FFFFFF));
+        pill.setPadding(dp(16), dp(8), dp(16), dp(8));
+        islandText = text("Luminara", 12f, C_TEXT, TF_MED, Typeface.NORMAL);
+        islandText.setGravity(Gravity.CENTER);
+        pill.addView(islandText, new FrameLayout.LayoutParams(WRAP, WRAP));
+        pill.setClickable(true);
+        pill.setOnClickListener(v -> {
+            if (islandExpanded) {
+                toggleIsland(false);
+            } else {
+                toggleIsland(true);
+            }
+        });
+        attachPressScale(pill);
+        return pill;
+    }
+
+    private void toggleIsland(boolean expand) {
+        islandExpanded = expand;
+        if (island == null) return;
+        if (expand) {
+            islandText.setText("Rechercher  ·  Notifications  ·  Centre de contrôle");
+            island.animate().scaleX(1.25f).scaleY(1.25f)
+                    .setDuration(320).setInterpolator(Easing.SPRING).start();
+            // ouvre Spotlight apres l'expansion
+            ui.postDelayed(() -> {
+                if (islandExpanded) {
+                    toggleIsland(false);
+                    animateSpotlight(true);
+                }
+            }, 380);
+        } else {
+            islandText.setText("Luminara");
+            island.animate().scaleX(1f).scaleY(1f)
+                    .setDuration(320).setInterpolator(Easing.SPRING).start();
+        }
+        updateIslandText();
+    }
+
+    private void updateIslandText() {
+        if (islandText == null || islandExpanded) return;
+        boolean playing = audioManager != null && audioManager.isMusicActive();
+        islandText.setText(playing ? "♪ En lecture" : "Luminara");
+    }
+
+    // ------------------------------------------------------------------
+    // SPOTLIGHT (recherche globale, design original)
+    // ------------------------------------------------------------------
+    private FrameLayout buildSpotlight() {
+        FrameLayout layer = new FrameLayout(this);
+        layer.setVisibility(View.GONE);
+        layer.setClickable(true);
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0xB3000000);
+        scrim.setOnClickListener(v -> animateSpotlight(false));
+        layer.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        spotlightContent = new LinearLayout(this);
+        spotlightContent.setOrientation(LinearLayout.VERTICAL);
+        spotlightContent.setPadding(dp(16), dp(16), dp(16), dp(16));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, WRAP);
+        lp.gravity = Gravity.TOP;
+        lp.setMargins(dp(10), dp(10), dp(10), 0);
+        layer.addView(spotlightContent, lp);
+
+        FrameLayout searchWrap = glassBox(22f, 0x2BFFFFFF, BLUR_SOFT);
+        searchWrap.setPadding(dp(14), 0, dp(14), 0);
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchWrap.addView(searchRow, new FrameLayout.LayoutParams(MATCH, WRAP));
+        searchRow.addView(icon(R.drawable.ic_search, 17));
+        spotlightSearch = new EditText(this);
+        spotlightSearch.setHint("Rechercher une app");
+        spotlightSearch.setSingleLine(true);
+        spotlightSearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        spotlightSearch.setTextColor(C_TEXT);
+        spotlightSearch.setHintTextColor(0x80E9E7F6);
+        spotlightSearch.setBackground(null);
+        spotlightSearch.setPadding(dp(10), dp(12), dp(4), dp(12));
+        spotlightSearch.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { refreshSpotlight(); }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+        searchRow.addView(spotlightSearch, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        spotlightContent.addView(searchWrap, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        spotlightResults = new LinearLayout(this);
+        spotlightResults.setOrientation(LinearLayout.VERTICAL);
+        spotlightResults.setPadding(0, dp(10), 0, 0);
+        spotlightContent.addView(spotlightResults, new LinearLayout.LayoutParams(MATCH, WRAP));
+        return layer;
+    }
+
+    private void refreshSpotlight() {
+        if (spotlightResults == null) return;
+        spotlightResults.removeAllViews();
+        String q = spotlightSearch == null ? "" : spotlightSearch.getText().toString().trim().toLowerCase(Locale.FRENCH);
+        List<AppEntry> pinned = pinnedApps();
+        int shown = 0;
+        for (AppEntry e : pinned) {
+            if (q.isEmpty() || e.label.toLowerCase(Locale.FRENCH).contains(q)) {
+                View row = spotlightRow(e);
+                spotlightResults.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
+                shown++;
+                if (shown >= 8) break;
+            }
+        }
+        for (AppEntry e : allApps) {
+            if (shown >= 8) break;
+            if (q.isEmpty() || e.label.toLowerCase(Locale.FRENCH).contains(q)) {
+                View row = spotlightRow(e);
+                spotlightResults.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
+                shown++;
+            }
+        }
+        if (shown == 0) {
+            TextView empty = text("Aucun résultat", 14f, C_SUB, TF_REG, Typeface.NORMAL);
+            empty.setPadding(dp(8), dp(12), dp(8), dp(12));
+            spotlightResults.addView(empty);
+        }
+    }
+
+    private View spotlightRow(final AppEntry entry) {
+        FrameLayout card = glassBox(18f, 0x2BFFFFFF, BLUR_SOFT);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.addView(row, new FrameLayout.LayoutParams(MATCH, WRAP));
+        View tile = iconTile(entry, 36);
+        row.addView(tile, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView t = text(entry.label, 15f, C_TEXT, TF_MED, Typeface.NORMAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        lp.leftMargin = dp(12);
+        row.addView(t, lp);
+        card.setClickable(true);
+        card.setOnClickListener(v -> {
+            animateSpotlight(false);
+            ui.postDelayed(() -> launch(entry), 120);
+        });
+        attachPressScale(card);
+        LinearLayout.LayoutParams outer = new LinearLayout.LayoutParams(MATCH, WRAP);
+        outer.topMargin = dp(6);
+        card.setLayoutParams(outer);
+        return card;
+    }
+
+    private void applySpotlightProgress(float p) {
+        spotProgress = Math.max(0f, Math.min(1f, p));
+        if (spotlightLayer == null) return;
+        spotlightLayer.setVisibility(spotProgress > 0.001f ? View.VISIBLE : View.GONE);
+        spotlightContent.setAlpha(spotProgress);
+        spotlightContent.setTranslationY((1f - spotProgress) * -dp(40));
+    }
+
+    private void animateSpotlight(boolean open) {
+        if (open) {
+            refreshSpotlight();
+            ui.postDelayed(() -> {
+                if (spotlightSearch != null) spotlightSearch.requestFocus();
+            }, 200);
+        } else {
+            hideSpotlightKeyboard();
+        }
+        animateOverlay(open, spotProgress, this::applySpotlightProgress, () -> {});
+    }
+
+    private void hideSpotlightKeyboard() {
+        if (spotlightSearch == null) return;
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(spotlightSearch.getWindowToken(), 0);
+        spotlightSearch.clearFocus();
+    }
+
+    // ------------------------------------------------------------------
+    // CENTRE DE NOTIFICATIONS (design original)
+    // ------------------------------------------------------------------
+    private FrameLayout buildNotifications() {
+        FrameLayout layer = new FrameLayout(this);
+        layer.setVisibility(View.GONE);
+        layer.setClickable(true);
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0xB3000000);
+        scrim.setOnClickListener(v -> animateNotifications(false));
+        layer.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        notifContent = new LinearLayout(this);
+        notifContent.setOrientation(LinearLayout.VERTICAL);
+        notifContent.setPadding(dp(16), dp(16), dp(16), dp(16));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, WRAP);
+        lp.gravity = Gravity.TOP;
+        lp.setMargins(dp(10), dp(10), dp(10), 0);
+        layer.addView(notifContent, lp);
+
+        TextView title = text("Notifications", 22f, C_TEXT, TF_LIGHT, Typeface.NORMAL);
+        notifContent.addView(title, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setTag("notif-list");
+        notifContent.addView(list, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        FrameLayout clear = glassBox(18f, 0x2BFFFFFF, BLUR_SOFT);
+        TextView clearT = text("Fermer", 14f, C_TEXT, TF_MED, Typeface.NORMAL);
+        clearT.setGravity(Gravity.CENTER);
+        clearT.setPadding(dp(12), dp(12), dp(12), dp(12));
+        clear.addView(clearT, new FrameLayout.LayoutParams(MATCH, WRAP));
+        clear.setClickable(true);
+        clear.setOnClickListener(v -> animateNotifications(false));
+        attachPressScale(clear);
+        LinearLayout.LayoutParams clearLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        clearLp.topMargin = dp(10);
+        notifContent.addView(clear, clearLp);
+        return layer;
+    }
+
+    private void refreshNotifications() {
+        if (notifContent == null) return;
+        View listView = notifContent.findViewWithTag("notif-list");
+        if (!(listView instanceof LinearLayout)) return;
+        LinearLayout list = (LinearLayout) listView;
+        list.removeAllViews();
+        List<LuminaraNotifications.Entry> entries = LuminaraNotifications.recent();
+        if (entries.isEmpty()) {
+            TextView empty = text("Aucune notification récente.\nActivez l'écoute des notifications dans les réglages système pour les voir ici.",
+                    14f, C_SUB, TF_REG, Typeface.NORMAL);
+            empty.setPadding(dp(4), dp(12), dp(4), dp(12));
+            list.addView(empty);
+        } else {
+            for (LuminaraNotifications.Entry e : entries) {
+                FrameLayout card = glassBox(18f, 0x2BFFFFFF, BLUR_SOFT);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setPadding(dp(14), dp(10), dp(14), dp(10));
+                card.addView(row, new FrameLayout.LayoutParams(MATCH, WRAP));
+                String head = e.title.isEmpty() ? e.app : e.title;
+                row.addView(text(head, 14f, C_TEXT, TF_MED, Typeface.BOLD));
+                if (!e.text.isEmpty()) row.addView(text(e.text, 13f, C_DIM, TF_REG, Typeface.NORMAL));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+                lp.topMargin = dp(6);
+                card.setLayoutParams(lp);
+                list.addView(card);
+            }
+        }
+    }
+
+    private void applyNotificationsProgress(float p) {
+        notifProgress = Math.max(0f, Math.min(1f, p));
+        if (notifLayer == null) return;
+        notifLayer.setVisibility(notifProgress > 0.001f ? View.VISIBLE : View.GONE);
+        notifContent.setAlpha(notifProgress);
+        notifContent.setTranslationY((1f - notifProgress) * -dp(40));
+    }
+
+    private void animateNotifications(boolean open) {
+        if (open) refreshNotifications();
+        animateOverlay(open, notifProgress, this::applyNotificationsProgress, () -> {});
+    }
+
+    // ------------------------------------------------------------------
+    // APPS SYSTEME LUMINARA (epinglees en tete de grille)
+    // ------------------------------------------------------------------
+    private List<AppEntry> pinnedApps() {
+        List<AppEntry> out = new ArrayList<>();
+        out.add(new AppEntry("Réglages", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("settings")),
+                new Intent(this, SettingsActivity.class)));
+        out.add(new AppEntry("Téléphone", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("phone")),
+                new Intent(this, PhoneActivity.class)));
+        out.add(new AppEntry("Messages", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("messages")),
+                new Intent(this, MessagesActivity.class)));
+        out.add(new AppEntry("Photos", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("photos")),
+                new Intent(this, PhotosActivity.class)));
+        out.add(new AppEntry("Horloge", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("clock")),
+                new Intent(this, ClockActivity.class)));
+        out.add(new AppEntry("Calculatrice", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("calculator")),
+                new Intent(this, CalculatorActivity.class)));
+        out.add(new AppEntry("Notes", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("notes")),
+                new Intent(this, NotesActivity.class)));
+        out.add(new AppEntry("Météo", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("weather")),
+                new Intent(this, WeatherActivity.class)));
+        out.add(new AppEntry("Musique", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("music")),
+                new Intent(this, MusicActivity.class)));
+        out.add(new AppEntry("Appareil photo", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("camera")),
+                new Intent(this, CameraActivity.class)));
+        out.add(new AppEntry("Fichiers", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("files")),
+                new Intent(this, FilesActivity.class)));
+        out.add(new AppEntry("Boutique", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("store")),
+                new Intent(this, StoreActivity.class)));
+        out.add(new AppEntry("Portefeuille", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("wallet")),
+                new Intent(this, WalletActivity.class)));
+        out.add(new AppEntry("Cartes", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("maps")),
+                new Intent(this, MapsActivity.class)));
+        out.add(new AppEntry("Santé", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("health")),
+                new Intent(this, HealthActivity.class)));
+        out.add(new AppEntry("Navigateur", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("browser")),
+                new Intent(this, BrowserActivity.class)));
+        out.add(new AppEntry("Mail", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("mail")),
+                new Intent(this, MailActivity.class)));
+        out.add(new AppEntry("Rappels", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("reminders")),
+                new Intent(this, RemindersActivity.class)));
+        out.add(new AppEntry("Podcasts", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("podcasts")),
+                new Intent(this, PodcastsActivity.class)));
+        out.add(new AppEntry("Maison", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("home")),
+                new Intent(this, HomeActivity.class)));
+        out.add(new AppEntry("Boussole", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("compass")),
+                new Intent(this, CompassActivity.class)));
+        out.add(new AppEntry("Journal", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("journal")),
+                new Intent(this, JournalActivity.class)));
+        out.add(new AppEntry("Astuces", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("tips")),
+                new Intent(this, TipsActivity.class)));
+        out.add(new AppEntry("Raccourcis", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("shortcuts")),
+                new Intent(this, ShortcutsActivity.class)));
+        out.add(new AppEntry("Traduire", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("translate")),
+                new Intent(this, TranslateActivity.class)));
+        return out;
     }
 
     private View buildDock() {
@@ -726,13 +1119,18 @@ public class MainActivity extends Activity {
         row.setClipChildren(false);
         dock.addView(row, new FrameLayout.LayoutParams(MATCH, WRAP));
 
-        AppEntry phone = resolve(new Intent(Intent.ACTION_DIAL), "Téléphone", R.drawable.ic_signal, C_GREEN);
-        AppEntry messages = resolve(new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_APP_MESSAGING), "Messages", R.drawable.ic_search, C_GREEN);
-        AppEntry browser = resolve(new Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://duckduckgo.com")), "Navigateur", R.drawable.ic_cloud_sun, C_ACCENT);
-        AppEntry camera = resolve(new Intent("android.media.action.STILL_IMAGE_CAMERA"),
-                "Appareil photo", R.drawable.ic_camera, C_DIM);
+        AppEntry phone = new AppEntry("Téléphone", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("phone")),
+                new Intent(this, PhoneActivity.class));
+        AppEntry messages = new AppEntry("Messages", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("messages")),
+                new Intent(this, MessagesActivity.class));
+        AppEntry browser = new AppEntry("Navigateur", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("browser")),
+                new Intent(this, BrowserActivity.class));
+        AppEntry camera = new AppEntry("Appareil photo", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("camera")),
+                new Intent(this, CameraActivity.class));
 
         addDockIcon(row, phone);
         addDockIcon(row, messages);
@@ -838,12 +1236,20 @@ public class MainActivity extends Activity {
         String q = librarySearch == null ? "" : librarySearch.getText().toString()
                 .trim().toLowerCase(Locale.FRENCH);
         List<AppEntry> src = new ArrayList<>();
-        for (AppEntry e : allApps) {
+        for (AppEntry e : libraryEntries()) {
             if (q.isEmpty() || e.label.toLowerCase(Locale.FRENCH).contains(q)) {
                 src.add(e);
             }
         }
         buildLibraryPages(src, false);
+    }
+
+    /** Apps Luminara (systeme) + apps installees : la bibliotheque complete. */
+    private List<AppEntry> libraryEntries() {
+        List<AppEntry> out = new ArrayList<>();
+        out.addAll(pinnedApps());
+        out.addAll(allApps);
+        return out;
     }
 
     private void buildLibraryPages(List<AppEntry> src, boolean withHeaders) {
@@ -1007,7 +1413,7 @@ public class MainActivity extends Activity {
         ccInner.addView(row4, row4Lp);
 
         row4.addView(actionPill("Réglages", R.drawable.ic_sun,
-                v -> launch(new Intent(Settings.ACTION_SETTINGS))),
+                v -> launch(new Intent(this, SettingsActivity.class))),
                 new LinearLayout.LayoutParams(0, WRAP, 1f));
         LinearLayout.LayoutParams lockLp2 = new LinearLayout.LayoutParams(0, WRAP, 1f);
         lockLp2.leftMargin = dp(10);
@@ -1646,6 +2052,9 @@ public class MainActivity extends Activity {
     private void closeOverlaysImmediate() {
         ccProgress = 0f;
         libProgress = 0f;
+        spotProgress = 0f;
+        notifProgress = 0f;
+        islandExpanded = false;
         if (ccLayer != null) {
             ccLayer.setVisibility(View.GONE);
             ccPanel.setTranslationY(0f);
@@ -1656,7 +2065,18 @@ public class MainActivity extends Activity {
             libraryContent.setTranslationY(0f);
             libraryContent.setAlpha(1f);
         }
+        if (spotlightLayer != null) {
+            spotlightLayer.setVisibility(View.GONE);
+            spotlightContent.setAlpha(1f);
+            spotlightContent.setTranslationY(0f);
+        }
+        if (notifLayer != null) {
+            notifLayer.setVisibility(View.GONE);
+            notifContent.setAlpha(1f);
+            notifContent.setTranslationY(0f);
+        }
         hideKeyboard();
+        hideSpotlightKeyboard();
     }
 
     private void hideKeyboard() {
@@ -1748,7 +2168,7 @@ public class MainActivity extends Activity {
                     allApps.clear();
                     allApps.addAll(result);
                     buildHomePages();
-                    buildLibraryPages(allApps, true);
+                    buildLibraryPages(libraryEntries(), true);
                 } catch (Throwable t) {
                     android.util.Log.e("Luminara", "construction de la grille", t);
                     CrashGuard.save(MainActivity.this, t);
@@ -1759,8 +2179,12 @@ public class MainActivity extends Activity {
 
     private void buildHomePages() {
         homePagerTrack.removeAllViews();
+        // apps systeme Luminara epinglees en tete, puis apps installees
+        List<AppEntry> combined = new ArrayList<>();
+        combined.addAll(pinnedApps());
+        combined.addAll(allApps);
         int per = GRID_COLS * GRID_ROWS;
-        pageCount = Math.max(1, (allApps.size() + per - 1) / per);
+        pageCount = Math.max(1, (combined.size() + per - 1) / per);
         for (int p = 0; p < pageCount; p++) {
             LinearLayout page = new LinearLayout(this);
             page.setOrientation(LinearLayout.VERTICAL);
@@ -1771,8 +2195,8 @@ public class MainActivity extends Activity {
                 for (int c = 0; c < GRID_COLS; c++) {
                     int idx = p * per + r * GRID_COLS + c;
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
-                    if (idx < allApps.size()) {
-                        row.addView(appCell(allApps.get(idx), 54), lp);
+                    if (idx < combined.size()) {
+                        row.addView(appCell(combined.get(idx), 54), lp);
                     } else {
                         row.addView(new View(this), lp);
                     }
@@ -1784,7 +2208,7 @@ public class MainActivity extends Activity {
         homePager.setPageCount(pageCount);
         buildIndicatorDots(indicators, pageCount, 0);
 
-        // apparition en cascade de la premiere page (facon iOS)
+        // apparition en cascade de la premiere page (facon verre dépoli)
         if (homePagerTrack.getChildCount() > 0) {
             View firstPage = homePagerTrack.getChildAt(0);
             if (firstPage instanceof ViewGroup) {
@@ -1916,9 +2340,9 @@ public class MainActivity extends Activity {
         try {
             // makeCustomAnimation reste honore sur toutes les versions d'Android
             // (contrairement a overrideActivityTransition, qui ne peut etre
-            // impose qu'a sa propre activite) : zoom + fondu facon iOS.
+            // impose qu'a sa propre activite) : zoom + fondu facon verre dépoli.
             Bundle opts = ActivityOptions
-                    .makeCustomAnimation(this, R.anim.ios_open_enter, R.anim.ios_open_exit)
+                    .makeCustomAnimation(this, R.anim.luminara_open_enter, R.anim.luminara_open_exit)
                     .toBundle();
             startActivity(intent, opts);
         } catch (ActivityNotFoundException | SecurityException e) {
@@ -1949,7 +2373,7 @@ public class MainActivity extends Activity {
                 .start();
     }
 
-    /** Retour a l'accueil : ressort amorti (le mouvement inverse, facon iOS). */
+    /** Retour a l'accueil : ressort amorti (le mouvement inverse, facon verre dépoli). */
     private void playHomeEnter() {
         if (homeContent == null) {
             return;
@@ -1990,7 +2414,7 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // menu contextuel d'app (appui long, facon iOS)
+    // menu contextuel d'app (appui long, facon verre dépoli)
     // ------------------------------------------------------------------
     private void showAppMenu(final AppEntry entry) {
         final Dialog dialog = new Dialog(this);
@@ -2180,6 +2604,7 @@ public class MainActivity extends Activity {
         if (lockDate != null) {
             lockDate.setText(dateFull);
         }
+        updateIslandText();
     }
 
     private void updateBattery(Intent intent) {

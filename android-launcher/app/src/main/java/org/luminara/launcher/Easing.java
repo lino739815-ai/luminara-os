@@ -89,4 +89,18 @@ public final class Easing {
         v.animate().alpha(1f).translationY(0f)
                 .setDuration(380).setInterpolator(SPRING_SOFT).start();
     }
+
+    /** Attache le feedback d'appui (contraction + ressort) a une vue. */
+    public static void attachPress(final View v) {
+        v.setOnTouchListener((view, ev) -> {
+            int a = ev.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) {
+                press(view);
+            } else if (a == android.view.MotionEvent.ACTION_UP
+                    || a == android.view.MotionEvent.ACTION_CANCEL) {
+                release(view);
+            }
+            return false;
+        });
+    }
 }

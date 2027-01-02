@@ -1,204 +1,128 @@
-# Luminara Launcher — APK « iOS 27 / Liquid Glass » pour Evolution X (Android 16)
+# Luminara — Suite Android (launcher + 25 apps) pour Pixel 9 Pro
 
-Un **launcher Android autonome**, installable comme n'importe quel APK, qui
-reproduit le style et les animations d'iOS 27 (Liquid Glass) en utilisant
-**les animations natives d'Android** plutôt que de les réinventer.
+> Design **inspiré d'iOS 27**, 100 % original : toutes les icônes et tous les visuels sont dessinés en code (Canvas Android), aucun asset tiers.
 
-Pas de ROM à compiler, pas de root obligatoire : l'APK s'installe sur une
-**Evolution X Android 16** (Pixel 9 Pro `caiman` ou n'importe quel appareil
-A12+) et se choisit comme application d'accueil.
+Un **APK autonome** (`org.luminara.launcher`) qui contient le launcher **et** les apps système Luminara, en **design original** (verre dépoli, ressorts, squircles dessinés en code). Aucun asset tiers, aucune dépendance externe.
+
+Cible : **Evolution X Android 16** (Pixel 9 Pro `caiman`) ou tout Android 12+.
+
+**APK prêt à installer :** [luminara-launcher.apk v1.2.0](https://github.com/lino739815-ai/luminara-os/releases/download/launcher-v1.2.0/luminara-launcher.apk)
 
 ```
 android-launcher/
 ├── app/src/main/java/org/luminara/launcher/
-│   ├── MainActivity.java     écrans, gestes, matériel, animations
-│   ├── GlassView.java        le matériau « Liquid Glass » (Canvas natif)
-│   ├── AuroraWallpaper.java  fond d'écran aurora dessiné à la volée
-│   └── Easing.java           ressorts amortis + courbes système
-└── app/src/main/res/anim/    animations de fenêtres natives (style iOS)
+│   ├── MainActivity.java       Accueil, Library, Centre de contrôle, Island, Spotlight, Notifications
+│   ├── LuminaraActivity.java   Base des apps (aurora, entête, ressorts)
+│   ├── SettingsActivity.java   Réglages (listes groupées, sliders réels, À propos)
+│   ├── BrowserActivity.java    Navigateur WebView (adresse, favoris, historique)
+│   ├── MailActivity.java       Mail (webmail + compose via app système)
+│   ├── RemindersActivity.java  Rappels (tâches cochées, persistées)
+│   ├── JournalActivity.java    Journal (entrées datées + humeur)
+│   ├── PodcastsActivity.java   Podcasts (épisodes MediaStore, lecture réelle)
+│   ├── HomeActivity.java       Maison (pièces et appareils, démo)
+│   ├── CompassActivity.java    Boussole (cap réel, cadran Canvas)
+│   ├── TipsActivity.java       Astuces
+│   ├── ShortcutsActivity.java  Raccourcis (torche, luminosité, volume…)
+│   ├── TranslateActivity.java  Traduire (dictionnaire FR/EN hors-ligne)
+│   ├── PhoneActivity.java      Téléphone (clavier, appel, récents, contacts)
+│   ├── MessagesActivity.java   Messages (envoi SMS réel, conversations)
+│   ├── PhotosActivity.java     Photos (MediaStore, visionneuse)
+│   ├── ClockActivity.java      Horloge (monde, chrono, alarmes)
+│   ├── CalculatorActivity.java Calculatrice
+│   ├── NotesActivity.java      Notes (CRUD local)
+│   ├── WeatherActivity.java    Météo (démo hors-ligne)
+│   ├── MusicActivity.java      Musique (MediaStore, MediaPlayer)
+│   ├── CameraActivity.java     Appareil photo (délègue au système)
+│   ├── FilesActivity.java      Fichiers (exploration stockage)
+│   ├── StoreActivity.java      Boutique (apps installées, Play Store)
+│   ├── WalletActivity.java     Portefeuille (cartes démo locales)
+│   ├── MapsActivity.java       Cartes (geo: / OpenStreetMap)
+│   ├── HealthActivity.java     Santé (démo)
+│   ├── AppIcons.java           Icônes squircle originales (Canvas, 25 variantes)
+│   ├── Ui.java                 Helpers UI partagés
+│   ├── GlassView.java          Verre dépoli (Canvas natif)
+│   ├── AuroraWallpaper.java    Fond aurora dessiné à la volée
+│   ├── BackdropView.java       Flou GPU (RenderEffect)
+│   ├── Easing.java             Ressorts amortis + courbes système
+│   └── LuminaraNotifications.java Écouteur de notifications (optionnel)
+└── app/src/main/res/anim/      Animations de fenêtres natives (zoom + fondu)
 ```
 
 ---
 
-## 1. Ce que fait le launcher
+## 1. Launcher
 
 ### Accueil
-- Barre d'état **interne façon iOS** (heure à gauche, réseau / Wi-Fi / batterie
-  à droite) — la barre système est masquée pour éviter le doublon.
-- Widget « Aujourd'hui » en verre : jour, date et état de lecture (données
-  **réelles**, pas de démo codée en dur).
-- Grille de **4 × 5 icônes paginée** : toutes les applications installées sont
-  détectées dynamiquement (`queryIntentActivities`), triées, icônes réelles.
-- Dock de verre avec 4 raccourcis résolus à l'exécution (téléphone, messages,
-  navigateur, appareil photo) ; repli vectoriel si l'app est absente.
-- Appui long sur une icône → menu contextuel (infos de l'app, désinstaller).
+- Barre d'état interne (heure à gauche, réseau/Wi-Fi/batterie à droite), barre système masquée.
+- **Dynamic Island** : pilule centrale noire, tap → expansion → Spotlight.
+- Widget « Aujourd'hui » en verre (jour, date, lecture réelle) → tap = **Centre de notifications**.
+- Grille **4×5 paginée** : 25 apps Luminara épinglées en tête (icônes `AppIcons`), puis toutes les apps installées (`queryIntentActivities`).
+- Dock de verre : Téléphone, Messages, Navigateur, Appareil photo (apps Luminara).
+- Appui long → menu (infos, désinstaller).
 
-### App Library
-- Glisser **vers le haut** n'importe où sur l'accueil : la bibliothèque monte
-  en suivant le doigt (le fond est flouté par le compositeur).
-- Recherche instantanée + pagination horizontale, mêmes gestes que l'accueil.
+### App Library / Spotlight / Notifications / Centre de contrôle
+- **Library** : glisser vers le haut, recherche, pagination.
+- **Spotlight** : via l'île, recherche globale (apps Luminara + installées).
+- **Notifications** : via le widget, liste des dernières notifications (si écouteur activé dans les réglages système).
+- **Centre de contrôle** : glisser vers le bas, Wi-Fi/BT/avion/torche/rotation/focus, sliders luminosité/volume réels, torche réelle, boutons Réglages (Luminara) / Verrouiller / Fermer.
+- **Verrouillage** : démo interne (horloge géante, widgets, torche, photo, glisser vers le haut).
 
-### Centre de contrôle
-- Glisser **vers le bas** (ou bouton sur le widget) : panneau qui suit le doigt.
-- Wi-Fi / Bluetooth / mode avion / torche / rotation / focus.
-- Sliders **réels** : luminosité (`Settings.System`) et volume (`AudioManager`).
-- Torche **réelle** via `CameraManager.setTorchMode`.
-- Boutons Réglages / Verrouiller / Fermer.
+## 2. Apps système (fonctions réelles sauf mention)
 
-### Écran de verrouillage
-- Démo visuelle interne au launcher (horloge géante, widgets, torche, appareil
-  photo, glissement vers le haut pour ouvrir) — accessible par *Verrouiller*
-  dans le centre de contrôle.
+25 apps : Réglages, Téléphone, Messages, Photos, Horloge, Calculatrice, Notes, Rappels, Journal, Météo (démo), Musique, Podcasts, Appareil photo, Fichiers, Boutique, Portefeuille (démo), Cartes, Santé (démo), Maison (démo), Boussole, Navigateur, Mail, Raccourcis, Traduire, Astuces.
 
----
+Détail par app dans le `README.md` racine.
 
-## 2. Les animations : 100 % natives
+## 3. Animations : 100 % natives
 
-Trois couches, toutes exécutées par le framework Android :
-
-| Effet | Mécanisme natif |
+| Effet | Mécanisme |
 |---|---|
-| Ouverture / fermeture d'app (zoom + fondu arrière) | `android:windowAnimationStyle` + `ActivityOptions.makeCustomAnimation` |
-| Verre dépoli derrière les cartes | `RenderEffect.createBlurEffect()` sur un calque `BackdropView` (API 31+, GPU) |
-| Rebond des panneaux, des icônes, pagination | `ViewPropertyAnimator` / `ValueAnimator` + ressorts amortis (`Easing`) |
-| Glissement du centre de contrôle | suivi 1:1 du doigt puis ressort (`SPRING_SOFT`) |
-| Pagination avec inertie | projection de vitesse (`VelocityTracker`) puis ressort |
-| Retour | retour prédictif du framework (`OnBackInvokedCallback`) |
-| Icônes arrondies « squircle » | `ViewOutlineProvider` + `Outline.setRoundRect` |
+| Ouverture/fermeture d'app | `windowAnimationStyle` + `ActivityOptions.makeCustomAnimation` (zoom 92→100 %, accueil 100→95 %) |
+| Verre dépoli | `RenderEffect.createBlurEffect` sur `BackdropView` (GPU, API 31+) |
+| Ressorts | `Easing.spring(t, ζ, ω)` via `ViewPropertyAnimator` (RenderThread, 120 Hz) |
+| Gestes | suivi 1:1 + projection de vitesse (`VelocityTracker`) puis ressort |
+| Retour | retour prédictif (`OnBackInvokedCallback`) |
+| Squircles | `ViewOutlineProvider` + `Outline.setRoundRect` |
 
-### Ouverture / fermeture d'app : deux couches, dont une garantie
+Deux couches pour l'ouverture d'app : système (custom animation) + accueil (recul 96 % + ressort, garanti car RenderNodes propres).
 
-C'est le point sensible, parce qu'Android 14+ peut ignorer les transitions de
-fenêtre d'une app selon la config du système (retour prédictif, transitions du
-shell).
-
-1. **Couche système** — `ActivityOptions.makeCustomAnimation()` (honoré à tous
-   les niveaux d'API, contrairement à `overrideActivityTransition()` qui ne
-   peut être imposé qu'à sa *propre* activité) : la fenêtre de l'app entre en
-   zoom 92 % → 100 % et l'accueil recule à 95 %.
-2. **Couche accueil (garantie)** — quel que soit le bon vouloir du système,
-   notre fenêtre anime **son propre contenu** : recul 96 % + fondu à
-   l'ouverture, puis ressort amorti au retour. Ce sont nos RenderNodes, donc
-   l'effet est toujours là, calé sur le Choreographer (120 Hz).
-
-Le retour depuis une app utilise en plus le **retour prédictif** du framework
-(`OnBackInvokedCallback`) : le geste est animé par le système, notre accueil
-finit sa course au ressort.
-
-Aucune librairie d'animation tierce, aucun Lottie, aucune vidéo : l'APK fait
-**~111 Ko** et tourne à la fréquence de l'écran (120 Hz sur le Pixel).
-
-Le choix « animations natives » est exactement ce qui rend ce projet réaliste :
-on ne simule pas un spring physique en JavaScript, on demande au RenderThread
-d'Android de le faire.
-
----
-
-## 3. Compiler / installer
-
-### Télécharger directement l'APK
-
-**[luminara-launcher.apk (v1.0.1)](https://github.com/lino739815-ai/luminara-os/releases/download/launcher-v1.0.1/luminara-launcher.apk)**
-— ~110 Ko, signé avec la clé debug (installation par `adb`, ou en ouvrant le
-fichier sur le téléphone après avoir autorisé les sources inconnues).
+## 4. Compiler / installer
 
 ```bash
 adb install -r luminara-launcher.apk
+adb shell cmd package set-home-activity org.luminara.launcher/.MainActivity
 ```
 
-### Depuis GitHub Actions (recommandé pour recompiler)
-Le workflow **Build Luminara Launcher** compile l'APK à chaque modification de
-`android-launcher/` :
+CI : Actions → *Build Luminara Launcher* → artifact `luminara-launcher`. Tag `launcher-v*` → Release.
 
-1. onglet **Actions** → *Build Luminara Launcher* → dernier run ;
-2. télécharger l'artefact **luminara-launcher** (`app-debug.apk`) ;
-3. `adb install -r app-debug.apk`.
+Local : JDK 17 + SDK 35, `./gradlew :app:assembleDebug` (aucune dépendance externe).
 
-Un tag `launcher-v1.0.0` crée une Release avec `luminara-launcher.apk`.
+Autorisations : réglages système (luminosité/rotation), Bluetooth, téléphone/SMS/contacts/photos/audio/caméra/position/notifications selon les apps utilisées.
 
-### En local
-```bash
-cd android-launcher
-gradle wrapper --gradle-version 8.9 --distribution-type bin   # une seule fois
-./gradlew :app:assembleDebug
-# APK : app/build/outputs/apk/debug/app-debug.apk
-```
-JDK 17 + SDK Android 35. Aucune dépendance externe (pas d'AndroidX, pas de
-Compose) : le build reste reproductible et rapide.
+## 5. Diagnostic sans PC
 
-### Après installation sur Evolution X
-*Paramètres → Applications → Applications par défaut → Application d'accueil
-→ Luminara.*
-
-Autorisations utiles (demandées par le système, jamais contournées) :
-- **Modifier les réglages système** — pour les sliders luminosité et la
-  rotation automatique ;
-- **Appareils à proximité (Bluetooth)** — pour lire l'état du Bluetooth.
-
----
-
-## 4. Si le launcher plante (diagnostic sans PC)
-
-Une app d'accueil qui plante renvoie en boucle sur l'accueil : le launcher est
-donc conçu pour **se diagnostiquer lui-même**.
-
-1. Chaque exception non rattrapée est écrite dans
-   `Android/data/org.luminara.launcher/files/luminara-crash.txt`.
-2. Au démarrage suivant, ce rapport est **affiché à l'écran**, en monospace,
-   avec trois boutons :
-   - **Copier le rapport** → presse-papiers (à coller ici) ;
-   - **Mode sans échec** → relance sans fond animé ni flou GPU ;
-   - **Réessayer** → relance normalement.
-3. Le démarrage est découpé en **étapes isolées** (fond, accueil, verrou,
-   bibliothèque, centre de contrôle, insets). Si une étape casse, le launcher
-   s'ouvre quand même et affiche un **bandeau rouge** avec l'étape fautive
-   (appuyer dessus le copie).
-
-Avec un PC, la version courte :
+- Plantages écrits dans `Android/data/org.luminara.launcher/files/luminara-crash.txt`, affichés au démarrage suivant (copier / mode sans échec / réessayer).
+- Démarrage en étapes isolées : si une étape casse, le launcher s'ouvre quand même avec un bandeau indiquant l'étape.
 
 ```bash
-adb logcat -b crash -d            # la pile d'appels du dernier plantage
-adb logcat | grep -i luminara     # ou en direct
+adb logcat -b crash -d
+adb logcat | grep -i luminara
 ```
 
-## 5. Ce qui marche / ce qui ne peut pas marcher en APK
+## 6. Limites honnêtes (APK non privilégié)
 
-### Marche
-- Lancement de toutes les apps, iconographie réelle, menus d'app.
-- Torche, volume, luminosité, rotation (après autorisation), lecture audio
-  détectée, niveau de batterie, date/heure.
-- Animations d'ouverture/fermeture, ressorts, flou de verre.
-
-### Ne peut pas marcher sans toucher à la ROM (honnête)
 | Limite | Pourquoi |
 |---|---|
-| Remplacer l'écran de verrouillage système | il vit dans `SystemUI` (Keyguard), pas dans le launcher. Notre écran verrou est une démo interne. |
-| Remplacer le panneau de réglages rapides (QS) | idem, `SystemUI`. Notre centre de contrôle est interne, il ne remplace pas QS. |
-| Activer/désactiver Wi-Fi, Bluetooth ou mode avion en un tap | API réservées aux apps système (`WRITE_SECURE_SETTINGS`, `BLUETOOTH_PRIVILEGED`). On ouvre donc le panneau système correspondant. |
-| Éteindre / redémarrer | permission `REBOOT` signature. |
-| Navigation gestuelle « récents » de la ROM | elle appartient à Launcher3/QuickStep du système ; notre APK ne prend pas le dessus. |
-| Barre d'état système avec notifications | masquée volontairement (style iOS) ; un glissement depuis le haut la fait réapparaître temporairement. |
+| Vrai écran de verrouillage système | vit dans `SystemUI` (Keyguard) |
+| Vrai QS / volet notifications système | `SystemUI` |
+| Wi-Fi/BT/avion en un tap | permissions signature (`WRITE_SECURE_SETTINGS`, etc.) → on ouvre le panneau système |
+| Éteindre/redémarrer | permission `REBOOT` signature |
+| Gestes « récents » système | Launcher3/QuickStep de la ROM |
 
-Ces points ne sont pas des bugs : ce sont les frontières d'une application
-non privilégiée. Les contourner demanderait de compiler une ROM avec un
-launcher en `priv-app` signé plateforme + un fork de `SystemUI`.
+Contourner = ROM compilée avec priv-app platform-signée + fork SystemUI (voir `docs/EVOLUTIONX-LUMINARA.md` §6).
 
----
+## 7. Personnaliser
 
-## 6. Personnaliser
-
-Tout est centralisé dans `MainActivity` :
-
-```java
-GRID_COLS / GRID_ROWS      taille de la grille
-C_ACCENT, C_PURPLE,...     couleurs d'accent
-BLUR_CARD / BLUR_PANEL     intensité du verre dépoli
-Easing.SPRING_*            « raideur » des rebonds
-```
-
-`AuroraWallpaper` contient les quatre halos (couleurs, positions, vitesse de
-respiration) : modifier les `0xFF7C5CFF` etc. suffit à changer l'ambiance.
-
-**Appareils sans flou natif** (API < 31) : `minSdk` est volontairement à 31,
-le launcher cible Android 12+ et surtout Android 16. En dessous, le verre
-reste teinté mais n'est plus dépoli.
+- `MainActivity` : `GRID_COLS/ROWS`, couleurs `C_*`, `BLUR_*`, `Easing.SPRING_*`.
+- `AppIcons.forId()` : couleurs + glyphes des 25 apps.
+- `AuroraWallpaper` : halos (couleurs, positions, respiration).

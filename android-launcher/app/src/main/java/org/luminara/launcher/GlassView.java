@@ -12,15 +12,15 @@ import android.util.AttributeSet;
 import android.view.View;
 
 /**
- * Carte « Liquid Glass » rendue nativement (Canvas + RenderNode).
+ * Carte « verre dépoli » rendue nativement (Canvas + RenderNode).
  *
- * Reproduit le materiau de iOS 27 :
+ * Reproduit le materiau « verre depoli » inspire d'iOS 27 :
  *  - le flou d'arriere-plan est fourni par {@link BackdropView} (RenderEffect),
  *    place sous cette vue : ici on ne dessine que la teinte, le bord et le reflet,
  *  - teinte de verre multicouche,
  *  - bord lumineux (rim light) en degrade diagonal,
  *  - reflet speculaire en haut de la carte,
- *  - rayon d'angle "squircle" proche des formes continues d'iOS.
+ *  - rayon d'angle "squircle" (formes continues).
  *
  * Toutes les valeurs sont modifiables a chaud pour animer le verre.
  */
