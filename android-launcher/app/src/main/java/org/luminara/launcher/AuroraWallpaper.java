@@ -67,6 +67,15 @@ public class AuroraWallpaper extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        drawScene(canvas);
+    }
+
+    /**
+     * Dessine la scene aurora complete dans le canvas fourni (coordonnees de
+     * l'ecran). Utilise par {@link BackdropView} pour produire le fond flou
+     * des cartes de verre : le meme dessin, vu a travers un RenderEffect.
+     */
+    public void drawScene(Canvas canvas) {
         if (w == 0f || h == 0f) {
             return;
         }

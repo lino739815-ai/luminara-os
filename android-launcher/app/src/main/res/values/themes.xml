@@ -1,7 +1,7 @@
 <resources>
     <!--
       Theme iOS 27 / Liquid Glass : plein ecran, barres transparentes,
-      flou d'arriere-plan natif (BLUR_BEHIND) et animations de fenetres
+      flou d'arriere-plan via RenderEffect et animations de fenetres
       natives du framework (style iOS : zoom + fondu, courbes systeme).
     -->
     <style name="Theme.LuminaraLauncher" parent="android:Theme.Material.NoActionBar">
@@ -12,8 +12,6 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:enforceStatusBarContrast">false</item>
         <item name="android:enforceNavigationBarContrast">false</item>
-        <!-- flou natif derriere les fenetres (API 31+) -->
-        <item name="android:windowBlurBehindEnabled">true</item>
         <!-- animations natives de fenetres (ouverture / fermeture d'app) -->
         <item name="android:windowAnimationStyle">@style/IosWindowAnimations</item>
         <!-- ecran de demarrage natif (API 31+) -->

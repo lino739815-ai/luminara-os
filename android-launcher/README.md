@@ -59,7 +59,7 @@ Trois couches, toutes exécutées par le framework Android :
 | Effet | Mécanisme natif |
 |---|---|
 | Ouverture / fermeture d'app (zoom + fondu arrière) | `android:windowAnimationStyle` + `ActivityOptions.makeCustomAnimation` |
-| Verre dépoli derrière les cartes | `View.setBackgroundBlurRadius()` (RenderNode, API 31+) |
+| Verre dépoli derrière les cartes | `RenderEffect.createBlurEffect()` sur un calque `BackdropView` (API 31+, GPU) |
 | Rebond des panneaux, des icônes, pagination | `ViewPropertyAnimator` / `ValueAnimator` + ressorts amortis (`Easing`) |
 | Glissement du centre de contrôle | suivi 1:1 du doigt puis ressort (`SPRING_SOFT`) |
 | Pagination avec inertie | projection de vitesse (`VelocityTracker`) puis ressort |

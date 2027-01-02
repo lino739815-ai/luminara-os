@@ -15,8 +15,8 @@ import android.view.View;
  * Carte « Liquid Glass » rendue nativement (Canvas + RenderNode).
  *
  * Reproduit le materiau de iOS 27 :
- *  - flou d'arriere-plan REEL via View.setBackgroundBlurRadius (API 31+,
- *    compose par le RenderNode materiel d'Android : aucune capture manuelle),
+ *  - le flou d'arriere-plan est fourni par {@link BackdropView} (RenderEffect),
+ *    place sous cette vue : ici on ne dessine que la teinte, le bord et le reflet,
  *  - teinte de verre multicouche,
  *  - bord lumineux (rim light) en degrade diagonal,
  *  - reflet speculaire en haut de la carte,
@@ -101,15 +101,6 @@ public class GlassView extends View {
         this.borderColor = color;
         this.coloredBorder = true;
         invalidate();
-        return this;
-    }
-
-    /**
-     * Flou d'arriere-plan natif du framework (le verre depoli de iOS 27).
-     * @param radiusDp rayon en dp ; 0 = desactive.
-     */
-    public GlassView blur(float radiusDp) {
-        setBackgroundBlurRadius(dp(radiusDp));
         return this;
     }
 

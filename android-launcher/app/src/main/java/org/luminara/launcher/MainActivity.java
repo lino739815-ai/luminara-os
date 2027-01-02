@@ -159,6 +159,9 @@ public class MainActivity extends Activity {
     private Toggle twRotation;
     private Toggle twDnd;
 
+    private final List<BackdropView> ccBackdrops = new ArrayList<>();
+    private final List<BackdropView> libraryBackdrops = new ArrayList<>();
+
     private float ccProgress = 0f;
     private float libProgress = 0f;
     private boolean torchOn = false;
@@ -308,6 +311,9 @@ public class MainActivity extends Activity {
 
         ccLayer = buildControlCenter();
         root.addView(ccLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        collectBackdrops(ccLayer, ccBackdrops);
+        collectBackdrops(libraryLayer, libraryBackdrops);
 
         buildHomeContent();
 
@@ -506,9 +512,14 @@ public class MainActivity extends Activity {
         FrameLayout layer = new FrameLayout(this);
         layer.setVisibility(View.GONE);
 
-        // verre plein ecran : floue tout l'accueil derriere (liquid glass)
+        // verre plein ecran : le fond floute par le GPU + une teinte profonde
+        if (wallpaper != null) {
+            layer.addView(new BackdropView(this, wallpaper,
+                            dp(BLUR_PANEL + 12f), 0f),
+                    new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
         GlassView glass = new GlassView(this);
-        glass.radius(0f).tint(0xCC0B0818).blur(BLUR_PANEL + 10f);
+        glass.radius(0f).tint(0xCC0B0818);
         layer.addView(glass, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         libraryContent = new LinearLayout(this);
@@ -624,12 +635,18 @@ public class MainActivity extends Activity {
         layer.setVisibility(View.GONE);
         layer.setClickable(true);
 
-        // voile de verre : floute reellement l'accueil derriere (iOS 27 CC)
-        GlassView scrimGlass = new GlassView(this);
-        scrimGlass.radius(0f).tint(0xE605030E).blur(34f);
-        scrimGlass.setAlpha(0f);
-        ccScrim = scrimGlass;
-        ccScrim.setOnClickListener(v -> animateControl(false));
+        // voile de verre : le fond floute par le GPU + une teinte sombre
+        FrameLayout scrim = new FrameLayout(this);
+        scrim.setAlpha(0f);
+        if (wallpaper != null) {
+            scrim.addView(new BackdropView(this, wallpaper, dp(34f), 0f),
+                    new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
+        GlassView scrimTint = new GlassView(this);
+        scrimTint.radius(0f).tint(0xE605030E);
+        scrim.addView(scrimTint, new FrameLayout.LayoutParams(MATCH, MATCH));
+        scrim.setOnClickListener(v -> animateControl(false));
+        ccScrim = scrim;
         layer.addView(ccScrim, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         ccPanel = new LinearLayout(this);
@@ -1322,6 +1339,7 @@ public class MainActivity extends Activity {
         float h = ccPanel.getHeight() > 0 ? ccPanel.getHeight() : dp(680);
         ccPanel.setTranslationY(-h + ccProgress * h);
         ccPanel.setAlpha(0.15f + 0.85f * ccProgress);
+        setBackdropsActive(ccBackdrops, ccProgress > 0.995f);
     }
 
     private void applyLibraryProgress(float p) {
@@ -1331,6 +1349,7 @@ public class MainActivity extends Activity {
         libraryContent.setTranslationY((1f - libProgress) * h * 0.22f);
         libraryContent.setAlpha(libProgress);
         libraryLayer.setAlpha(Math.min(1f, libProgress * 1.4f));
+        setBackdropsActive(libraryBackdrops, libProgress > 0.995f);
     }
 
     private void animateControl(boolean open) {
@@ -2035,11 +2054,35 @@ public class MainActivity extends Activity {
     // ==================================================================
     private FrameLayout glassBox(float radiusDp, int tint, float blurDp) {
         FrameLayout frame = new FrameLayout(this);
+        if (blurDp > 0f && wallpaper != null) {
+            // verre depoli : la scene du fond, floutee par le GPU, sous la teinte
+            frame.addView(new BackdropView(this, wallpaper, dp(blurDp), dp(radiusDp)),
+                    new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
         GlassView glass = new GlassView(this);
-        glass.radius(radiusDp).tint(tint).blur(blurDp);
+        glass.radius(radiusDp).tint(tint);
         frame.addView(glass, new FrameLayout.LayoutParams(MATCH, MATCH));
         frame.setClipChildren(false);
         return frame;
+    }
+
+    private void collectBackdrops(View root, List<BackdropView> out) {
+        if (root instanceof BackdropView) {
+            out.add((BackdropView) root);
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectBackdrops(group.getChildAt(i), out);
+            }
+        }
+    }
+
+    /** Un flou par frame coute cher : suspendu pendant les transitions. */
+    private void setBackdropsActive(List<BackdropView> list, boolean active) {
+        for (int i = 0; i < list.size(); i++) {
+            list.get(i).setBlurActive(active);
+        }
     }
 
     private TextView text(String value, float sizeSp, int color, Typeface tf, int style) {

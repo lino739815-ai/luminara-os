@@ -70,8 +70,10 @@ Voir `android-launcher/README.md` (détail complet). En résumé :
 - **Ouverture/fermeture d'app** : `ActivityOptions.makeCustomAnimation` +
   `windowAnimationStyle` du thème (`res/anim/ios_*.xml`) — la fenêtre entre en
   zoom 92 % → 100 % et l'accueil recule à 95 %, exactement le mouvement iOS.
-- **Verre dépoli** : `View.setBackgroundBlurRadius` (RenderNode) — c'est le
-  compositeur du système qui floute, pas une capture d'écran.
+- **Verre dépoli** : `RenderEffect.createBlurEffect` sur un calque
+  `BackdropView` (le fond redessiné à la position de la carte) — le GPU floute
+  réellement, et le flou est suspendu pendant les transitions (comme le fait
+  le système) pour rester fluide.
 - **Ressorts** : `Easing.spring(t, ζ, ω)` implémente la réponse d'un ressort
   amorti sous-amorti, appliquée par `ViewPropertyAnimator` (RenderThread).
 - **Gestes** : suivi 1:1 du doigt + projection de vitesse (`VelocityTracker`),
