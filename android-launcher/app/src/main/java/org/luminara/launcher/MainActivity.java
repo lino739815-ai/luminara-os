@@ -68,8 +68,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Luminara Launcher — APK autonome, design original en verre dépoli,
- * optimise pour Evolution X (Android 16).
+ * Luminara Launcher — APK autonome : launcher + apps systeme originales,
+ * design en verre depoli inspire d'iOS 27, optimise pour Evolution X (Android 16).
  *
  * Philosophie : aucune dependance, aucun asset bitmap, tout est dessine par
  * les primitives natives d'Android.

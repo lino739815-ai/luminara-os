@@ -1,8 +1,12 @@
 # Luminara — Suite Android (launcher + 15 apps) pour Pixel 9 Pro
 
+> Design **inspiré d'iOS 27**, 100 % original : toutes les icônes et tous les visuels sont dessinés en code (Canvas Android), aucun asset tiers.
+
 Un **APK autonome** (`org.luminara.launcher`) qui contient le launcher **et** les apps système Luminara, en **design original** (verre dépoli, ressorts, squircles dessinés en code). Aucun asset tiers, aucune dépendance externe.
 
 Cible : **Evolution X Android 16** (Pixel 9 Pro `caiman`) ou tout Android 12+.
+
+**APK prêt à installer :** [luminara-launcher.apk v1.1.0](https://github.com/lino739815-ai/luminara-os/releases/download/launcher-v1.1.0/luminara-launcher.apk)
 
 ```
 android-launcher/

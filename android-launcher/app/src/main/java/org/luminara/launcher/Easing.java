@@ -8,7 +8,7 @@ import android.view.animation.PathInterpolator;
  * Physique d'animation : ressorts amortis et courbes systeme.
  *
  * Toutes les animations du launcher passent par ces interpolateurs, ce qui
- * donne le meme "feeling" que les animations natives d'design original Luminara (ouverture
+ * donne le meme "feeling" que les animations natives d'iOS 27 (ouverture
  * d'app, centre de controle, app library) tout en restant executes par le
  * Choreographer / RenderThread d'Android (donc 100% natif, fluide 120 Hz).
  */

@@ -5,7 +5,7 @@
 1. **ROM Linux (kernel + rootfs)** — boot mainline, UI tactile Python/SDL2, flashable via OrangeFox + AnyKernel3.
 2. **Suite Android Luminara (APK)** — launcher + 15 apps système originales, installable sur **Evolution X Android 16** (ou LineageOS / AOSP) et intégrable en `priv-app` dans une ROM.
 
-> **Design 100 % original.** Verre dépoli, ressorts amortis, icônes squircle dégradées dessinées en code — inspiré des codes modernes d'interface mobile, **sans copier aucun asset, icône ou marque tierce**. Aucun bitmap externe, aucune dépendance.
+> **Design 100 % original, inspiré d'iOS 27.** Verre dépoli, ressorts amortis, icônes squircle dégradées dessinées en code, Dynamic Island, Spotlight — le langage visuel est **inspiré d'iOS 27**, mais **aucun asset, icône, police ou marque tierce n'est copié** : tout est dessiné nativement dans le code (Canvas + Views Android), sans bitmap externe ni dépendance.
 
 ---
 
@@ -19,7 +19,7 @@ Un seul APK (`org.luminara.launcher`) contient le launcher **et** les apps syst�
 - Écran de verrouillage de démonstration, menus d'app (appui long), pagination avec inertie.
 - **Animations natives Android** : fenêtres zoom+fondu (`windowAnimationStyle` + `ActivityOptions`), ressorts amortis (`Easing.spring`), flou GPU (`RenderEffect`), retour prédictif.
 
-### Apps système Luminara (15, design original, fonctions réelles)
+### Apps système Luminara (15, design original inspiré d'iOS 27, fonctions réelles)
 | App | Fonctions réelles |
 |---|---|
 | **Réglages** | Wi-Fi/BT/avion (panneaux système), luminosité + volume réels, batterie, confidentialité, À propos (infos `Build`), redémarrer/éteindre |
@@ -48,6 +48,8 @@ adb shell cmd package set-home-activity org.luminara.launcher/.MainActivity
 ```
 Build CI : onglet **Actions** → *Build Luminara Launcher* → artifact `luminara-launcher` (`app-debug.apk`).
 Tag `launcher-v*` → Release GitHub.
+
+**Télécharger la dernière version :** [luminara-launcher.apk (v1.1.0)](https://github.com/lino739815-ai/luminara-os/releases/download/launcher-v1.1.0/luminara-launcher.apk) — ~230 Ko.
 
 Détails : `android-launcher/README.md`, `docs/EVOLUTIONX-LUMINARA.md`.
 
@@ -94,7 +96,7 @@ Boot : kernel → initramfs → `switch_root` userdata → session graphique SDL
 
 ## Structure du dépôt
 ```
-android-launcher/         Suite Android : launcher + 15 apps (APK, design original)
+android-launcher/         Suite Android : launcher + 15 apps (APK, design inspiré d'iOS 27)
   app/src/main/java/org/luminara/launcher/
     MainActivity.java     Accueil, Library, Centre de contrôle, Island, Spotlight, Notifications
     LuminaraActivity.java Base des apps (fond aurora, entête, ressorts)

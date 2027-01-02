@@ -1,5 +1,7 @@
 # Luminara sur Evolution X (Android 16) — suite Android
 
+> Design **inspiré d'iOS 27**, entièrement original (icônes et visuels dessinés en code).
+
 > **Deux livrables.** (1) **APK** : launcher + 15 apps système, utilisable dès maintenant sur Evolution X. (2) **ROM Linux** : kernel + rootfs (voir `README.md` racine). Le présent doc couvre le livrable APK et son intégration ROM.
 
 ---
