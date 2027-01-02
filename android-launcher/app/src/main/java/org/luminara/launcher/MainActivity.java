@@ -119,6 +119,9 @@ public class MainActivity extends Activity {
     private AuroraWallpaper lockAurora;
 
     private HomeSurface home;
+    /** conteneur de tout le contenu de l'accueil : anime a l'ouverture/fermeture d'app. */
+    private View homeContent;
+    private boolean launchedFromHome = false;
     private LinearLayout statusRow;
     private LinearLayout homePagerTrack;
     private Pager homePager;
@@ -207,6 +210,13 @@ public class MainActivity extends Activity {
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                     () -> handleBack());
         }
+        if (Build.VERSION.SDK_INT >= 34) {
+            // API moderne qui remplace overridePendingTransition : s'applique a
+            // l'ouverture de NOTRE fenetre (retour a l'accueil), compatible
+            // avec les transitions du systeme.
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN,
+                    R.anim.ios_open_enter, R.anim.ios_open_exit);
+        }
         loadApps();
         updateClocks();
         ui.postDelayed(ticker, 15000L);
@@ -215,6 +225,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (launchedFromHome) {
+            // on revient d'une application : l'accueil revient au premier plan,
+            // anime par nos propres RenderNodes (aucune dependance au systeme)
+            launchedFromHome = false;
+            playHomeEnter();
+        }
         if (wallpaper != null) {
             wallpaper.startBreathing();
         }
@@ -358,6 +374,7 @@ public class MainActivity extends Activity {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setClipChildren(false);
+        homeContent = column;
         home.addView(column, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         // --- barre d'etat iOS (heure a gauche, icones a droite)
@@ -1627,14 +1644,55 @@ public class MainActivity extends Activity {
 
     private void launch(Intent intent) {
         closeOverlaysImmediate();
+        playHomeExit();
         try {
+            // makeCustomAnimation reste honore sur toutes les versions d'Android
+            // (contrairement a overrideActivityTransition, qui ne peut etre
+            // impose qu'a sa propre activite) : zoom + fondu facon iOS.
             Bundle opts = ActivityOptions
                     .makeCustomAnimation(this, R.anim.ios_open_enter, R.anim.ios_open_exit)
                     .toBundle();
             startActivity(intent, opts);
         } catch (ActivityNotFoundException | SecurityException e) {
+            playHomeEnter();
             toast("Action indisponible sur cette ROM");
         }
+    }
+
+    // ------------------------------------------------------------------
+    // ANIMATION D'OUVERTURE / FERMETURE D'APP (cote accueil)
+    // ------------------------------------------------------------------
+    /**
+     * L'accueil recule (echelle 0.94 + fondu) pendant que l'application
+     * s'ouvre : le mouvement est dessine par notre fenetre, il ne depend donc
+     * ni du theme de l'app lancee ni des transitions du shell.
+     */
+    private void playHomeExit() {
+        launchedFromHome = true;
+        if (homeContent == null) {
+            return;
+        }
+        homeContent.animate().cancel();
+        homeContent.animate()
+                .scaleX(0.96f).scaleY(0.96f)
+                .alpha(0.45f)
+                .setDuration(240L)
+                .setInterpolator(Easing.IOS)
+                .start();
+    }
+
+    /** Retour a l'accueil : ressort amorti (le mouvement inverse, facon iOS). */
+    private void playHomeEnter() {
+        if (homeContent == null) {
+            return;
+        }
+        homeContent.animate().cancel();
+        homeContent.animate()
+                .scaleX(1f).scaleY(1f)
+                .alpha(1f)
+                .setDuration(440L)
+                .setInterpolator(Easing.SPRING)
+                .start();
     }
 
     private void launchMusic() {
