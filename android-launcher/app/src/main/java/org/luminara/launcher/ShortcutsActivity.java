@@ -82,6 +82,8 @@ public class ShortcutsActivity extends LuminaraActivity {
         return col;
     }
 
+    private boolean torchOn = false;
+
     private void toggleTorch() {
         try {
             CameraManager cm = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
@@ -93,10 +95,11 @@ public class ShortcutsActivity extends LuminaraActivity {
                 CameraCharacteristics ch = cm.getCameraCharacteristics(id);
                 Boolean hasFlash = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
                 if (hasFlash != null && hasFlash) {
-                    String state = cm.getTorchMode(id);
-                    boolean on = "on".equals(state) || "off".equals(state);
-                    cm.setTorchMode(id, !on);
-                    toast(on ? "Torche eteinte" : "Torche allumee");
+                    // CameraManager n'expose pas la lecture de l'etat en API
+                    // publique : on suit l'etat localement.
+                    torchOn = !torchOn;
+                    cm.setTorchMode(id, torchOn);
+                    toast(torchOn ? "Torche allumee" : "Torche eteinte");
                     return;
                 }
             }
