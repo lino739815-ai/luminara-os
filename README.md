@@ -3,7 +3,7 @@
 **Luminara OS** = un système complet pour **Google Pixel 9 Pro** (`caiman`, Tensor G4), en **deux livrables** :
 
 1. **ROM Linux (kernel + rootfs)** — boot mainline, UI tactile Python/SDL2, flashable via OrangeFox + AnyKernel3.
-2. **Suite Android Luminara (APK)** — launcher + 15 apps système originales, installable sur **Evolution X Android 16** (ou LineageOS / AOSP) et intégrable en `priv-app` dans une ROM.
+2. **Suite Android Luminara (APK)** — launcher + 25 apps système originales, installable sur **Evolution X Android 16** (ou LineageOS / AOSP) et intégrable en `priv-app` dans une ROM.
 
 > **Design 100 % original, inspiré d'iOS 27.** Verre dépoli, ressorts amortis, icônes squircle dégradées dessinées en code, Dynamic Island, Spotlight — le langage visuel est **inspiré d'iOS 27**, mais **aucun asset, icône, police ou marque tierce n'est copié** : tout est dessiné nativement dans le code (Canvas + Views Android), sans bitmap externe ni dépendance.
 
@@ -11,7 +11,7 @@
 
 ## 1. Suite Android Luminara (recommandée, utilisable dès maintenant)
 
-Un seul APK (`org.luminara.launcher`) contient le launcher **et** les apps système. Aucune ROM à compiler pour l'utiliser.
+Un seul APK (`org.luminara.launcher`) contient le launcher **et** les 25 apps système. Aucune ROM à compiler pour l'utiliser.
 
 ### Launcher
 - Accueil paginé 4×5, widget Aujourd'hui en verre, dock, barre d'état interne, **Dynamic Island** (pilule centrale extensible → recherche).
@@ -19,24 +19,34 @@ Un seul APK (`org.luminara.launcher`) contient le launcher **et** les apps syst�
 - Écran de verrouillage de démonstration, menus d'app (appui long), pagination avec inertie.
 - **Animations natives Android** : fenêtres zoom+fondu (`windowAnimationStyle` + `ActivityOptions`), ressorts amortis (`Easing.spring`), flou GPU (`RenderEffect`), retour prédictif.
 
-### Apps système Luminara (15, design original inspiré d'iOS 27, fonctions réelles)
-| App | Fonctions réelles |
+### Apps système Luminara (25, design original inspiré d'iOS 27)
+| App | Fonctions |
 |---|---|
-| **Réglages** | Wi-Fi/BT/avion (panneaux système), luminosité + volume réels, batterie, confidentialité, À propos (infos `Build`), redémarrer/éteindre |
-| **Téléphone** | Clavier, appel (`ACTION_CALL`/`DIAL`), récents (`CallLog`), contacts |
+| **Réglages** | Wi-Fi/BT/avion (panneaux système), luminosité + volume réels, batterie, confidentialité, À propos, redémarrer/éteindre |
+| **Téléphone** | Clavier, appel, récents (`CallLog`), contacts |
 | **Messages** | Envoi SMS réel (`SmsManager`), conversations (`Telephony.Sms`) |
 | **Photos** | Galerie `MediaStore` (thumbnails), visionneuse système |
 | **Horloge** | Heure mondiale, chronomètre, alarmes/minuteur système |
 | **Calculatrice** | + − × ÷ % ±, virgule |
 | **Notes** | CRUD local persistant (JSON) |
-| **Météo** | Démo hors-ligne (brancher Open-Meteo pour du réel) |
+| **Rappels** | Listes de tâches cochées, persistées |
+| **Journal** | Entrées datées avec humeur, persistées |
+| **Météo** | Démo hors-ligne (Open-Meteo pour du réel) |
 | **Musique** | Bibliothèque `MediaStore.Audio`, lecture `MediaPlayer` |
+| **Podcasts** | Épisodes podcast du MediaStore, lecture réelle |
 | **Appareil photo** | Photo/vidéo via app système, galerie |
 | **Fichiers** | Exploration stockage interne, ouverture par type |
 | **Boutique** | Liste apps installées, infos, Play Store |
 | **Portefeuille** | Cartes démo locales (aucun paiement réel) |
 | **Cartes** | Recherche `geo:` / OpenStreetMap |
-| **Santé** | Démo (brancher Health Connect pour du réel) |
+| **Santé** | Démo (Health Connect pour du réel) |
+| **Maison** | Pièces et appareils (état local, démo) |
+| **Boussole** | Cap réel via capteur rotation-vector, cadran Canvas |
+| **Navigateur** | Vrai WebView : barre d'adresse, favoris, historique |
+| **Mail** | Webmail (Gmail/Outlook/Yahoo/Proton) + compose via app Mail système |
+| **Raccourcis** | Torche, luminosité, volume, rotation, alarmes, apps (actions réelles) |
+| **Traduire** | Dictionnaire FR/EN hors-ligne + traduction mot à mot |
+| **Astuces** | Conseils d'usage du système |
 
 Icônes : `AppIcons.java` — squircle dégradé + glyphe géométrique dessiné en Canvas, 15 variantes.
 
@@ -49,7 +59,7 @@ adb shell cmd package set-home-activity org.luminara.launcher/.MainActivity
 Build CI : onglet **Actions** → *Build Luminara Launcher* → artifact `luminara-launcher` (`app-debug.apk`).
 Tag `launcher-v*` → Release GitHub.
 
-**Télécharger la dernière version :** [luminara-launcher.apk (v1.1.0)](https://github.com/lino739815-ai/luminara-os/releases/download/launcher-v1.1.0/luminara-launcher.apk) — ~230 Ko.
+**Télécharger la dernière version :** [luminara-launcher.apk (v1.2.0)](https://github.com/lino739815-ai/luminara-os/releases/download/launcher-v1.2.0/luminara-launcher.apk) — ~250 Ko.
 
 Détails : `android-launcher/README.md`, `docs/EVOLUTIONX-LUMINARA.md`.
 
@@ -96,12 +106,12 @@ Boot : kernel → initramfs → `switch_root` userdata → session graphique SDL
 
 ## Structure du dépôt
 ```
-android-launcher/         Suite Android : launcher + 15 apps (APK, design inspiré d'iOS 27)
+android-launcher/         Suite Android : launcher + 25 apps (APK, design inspiré d'iOS 27)
   app/src/main/java/org/luminara/launcher/
     MainActivity.java     Accueil, Library, Centre de contrôle, Island, Spotlight, Notifications
     LuminaraActivity.java Base des apps (fond aurora, entête, ressorts)
-    SettingsActivity.java … HealthActivity.java  (15 apps)
-    AppIcons.java         Icônes squircle originales dessinées en code
+    SettingsActivity.java … TranslateActivity.java  (25 apps)
+    AppIcons.java         Icônes squircle originales dessinées en code (25 variantes)
     Ui.java               Helpers UI partagés
     GlassView.java / AuroraWallpaper.java / BackdropView.java / Easing.java
 flash_recovery.bat        Flash OrangeFox (Windows)

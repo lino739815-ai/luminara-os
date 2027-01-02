@@ -1,4 +1,4 @@
-# Luminara — Suite Android (launcher + 15 apps) pour Pixel 9 Pro
+# Luminara — Suite Android (launcher + 25 apps) pour Pixel 9 Pro
 
 > Design **inspiré d'iOS 27**, 100 % original : toutes les icônes et tous les visuels sont dessinés en code (Canvas Android), aucun asset tiers.
 
@@ -6,7 +6,7 @@ Un **APK autonome** (`org.luminara.launcher`) qui contient le launcher **et** le
 
 Cible : **Evolution X Android 16** (Pixel 9 Pro `caiman`) ou tout Android 12+.
 
-**APK prêt à installer :** [luminara-launcher.apk v1.1.0](https://github.com/lino739815-ai/luminara-os/releases/download/launcher-v1.1.0/luminara-launcher.apk)
+**APK prêt à installer :** [luminara-launcher.apk v1.2.0](https://github.com/lino739815-ai/luminara-os/releases/download/launcher-v1.2.0/luminara-launcher.apk)
 
 ```
 android-launcher/
@@ -14,6 +14,16 @@ android-launcher/
 │   ├── MainActivity.java       Accueil, Library, Centre de contrôle, Island, Spotlight, Notifications
 │   ├── LuminaraActivity.java   Base des apps (aurora, entête, ressorts)
 │   ├── SettingsActivity.java   Réglages (listes groupées, sliders réels, À propos)
+│   ├── BrowserActivity.java    Navigateur WebView (adresse, favoris, historique)
+│   ├── MailActivity.java       Mail (webmail + compose via app système)
+│   ├── RemindersActivity.java  Rappels (tâches cochées, persistées)
+│   ├── JournalActivity.java    Journal (entrées datées + humeur)
+│   ├── PodcastsActivity.java   Podcasts (épisodes MediaStore, lecture réelle)
+│   ├── HomeActivity.java       Maison (pièces et appareils, démo)
+│   ├── CompassActivity.java    Boussole (cap réel, cadran Canvas)
+│   ├── TipsActivity.java       Astuces
+│   ├── ShortcutsActivity.java  Raccourcis (torche, luminosité, volume…)
+│   ├── TranslateActivity.java  Traduire (dictionnaire FR/EN hors-ligne)
 │   ├── PhoneActivity.java      Téléphone (clavier, appel, récents, contacts)
 │   ├── MessagesActivity.java   Messages (envoi SMS réel, conversations)
 │   ├── PhotosActivity.java     Photos (MediaStore, visionneuse)
@@ -28,7 +38,7 @@ android-launcher/
 │   ├── WalletActivity.java     Portefeuille (cartes démo locales)
 │   ├── MapsActivity.java       Cartes (geo: / OpenStreetMap)
 │   ├── HealthActivity.java     Santé (démo)
-│   ├── AppIcons.java           Icônes squircle originales (Canvas, 15 variantes)
+│   ├── AppIcons.java           Icônes squircle originales (Canvas, 25 variantes)
 │   ├── Ui.java                 Helpers UI partagés
 │   ├── GlassView.java          Verre dépoli (Canvas natif)
 │   ├── AuroraWallpaper.java    Fond aurora dessiné à la volée
@@ -46,7 +56,7 @@ android-launcher/
 - Barre d'état interne (heure à gauche, réseau/Wi-Fi/batterie à droite), barre système masquée.
 - **Dynamic Island** : pilule centrale noire, tap → expansion → Spotlight.
 - Widget « Aujourd'hui » en verre (jour, date, lecture réelle) → tap = **Centre de notifications**.
-- Grille **4×5 paginée** : 15 apps Luminara épinglées en tête (icônes `AppIcons`), puis toutes les apps installées (`queryIntentActivities`).
+- Grille **4×5 paginée** : 25 apps Luminara épinglées en tête (icônes `AppIcons`), puis toutes les apps installées (`queryIntentActivities`).
 - Dock de verre : Téléphone, Messages, Navigateur, Appareil photo (apps Luminara).
 - Appui long → menu (infos, désinstaller).
 
@@ -59,7 +69,9 @@ android-launcher/
 
 ## 2. Apps système (fonctions réelles sauf mention)
 
-Voir tableau dans `README.md` racine. En résumé : Réglages, Téléphone, Messages, Photos, Horloge, Calculatrice, Notes, Météo (démo), Musique, Appareil photo, Fichiers, Boutique, Portefeuille (démo), Cartes, Santé (démo).
+25 apps : Réglages, Téléphone, Messages, Photos, Horloge, Calculatrice, Notes, Rappels, Journal, Météo (démo), Musique, Podcasts, Appareil photo, Fichiers, Boutique, Portefeuille (démo), Cartes, Santé (démo), Maison (démo), Boussole, Navigateur, Mail, Raccourcis, Traduire, Astuces.
+
+Détail par app dans le `README.md` racine.
 
 ## 3. Animations : 100 % natives
 
@@ -112,5 +124,5 @@ Contourner = ROM compilée avec priv-app platform-signée + fork SystemUI (voir 
 ## 7. Personnaliser
 
 - `MainActivity` : `GRID_COLS/ROWS`, couleurs `C_*`, `BLUR_*`, `Easing.SPRING_*`.
-- `AppIcons.forId()` : couleurs + glyphes des 15 apps.
+- `AppIcons.forId()` : couleurs + glyphes des 25 apps.
 - `AuroraWallpaper` : halos (couleurs, positions, respiration).

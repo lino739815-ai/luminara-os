@@ -2,7 +2,7 @@
 
 > Design **inspiré d'iOS 27**, entièrement original (icônes et visuels dessinés en code).
 
-> **Deux livrables.** (1) **APK** : launcher + 15 apps système, utilisable dès maintenant sur Evolution X. (2) **ROM Linux** : kernel + rootfs (voir `README.md` racine). Le présent doc couvre le livrable APK et son intégration ROM.
+> **Deux livrables.** (1) **APK** : launcher + 25 apps système, utilisable dès maintenant sur Evolution X. (2) **ROM Linux** : kernel + rootfs (voir `README.md` racine). Le présent doc couvre le livrable APK et son intégration ROM.
 
 ---
 
@@ -38,13 +38,13 @@ Voir `android-launcher/README.md`. Résumé :
 
 | Écran / App | Contenu |
 |---|---|
-| Accueil | barre d'état, Dynamic Island, widget Aujourd'hui, grille 4×5 (15 apps Luminara + installées), dock |
+| Accueil | barre d'état, Dynamic Island, widget Aujourd'hui, grille 4×5 (25 apps Luminara + installées), dock |
 | App Library | glisser vers le haut, recherche, pagination |
 | Spotlight | via l'île, recherche globale |
 | Notifications | via le widget, dernières notifications (écouteur optionnel) |
 | Centre de contrôle | glisser vers le bas, tuiles, sliders réels, torche réelle |
 | Verrouillage | démo interne (horloge géante, widgets, torche, photo) |
-| 15 apps | Réglages, Téléphone, Messages, Photos, Horloge, Calculatrice, Notes, Météo, Musique, Appareil photo, Fichiers, Boutique, Portefeuille, Cartes, Santé |
+| 25 apps | Réglages, Téléphone, Messages, Photos, Horloge, Calculatrice, Notes, Rappels, Journal, Météo, Musique, Podcasts, Appareil photo, Fichiers, Boutique, Portefeuille, Cartes, Santé, Maison, Boussole, Navigateur, Mail, Raccourcis, Traduire, Astuces |
 
 ## 5. Animations : natives
 
