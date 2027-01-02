@@ -1498,6 +1498,42 @@ public class MainActivity extends Activity {
         }
         homePager.setPageCount(pageCount);
         buildIndicatorDots(indicators, pageCount, 0);
+
+        // apparition en cascade de la premiere page (facon iOS)
+        if (homePagerTrack.getChildCount() > 0) {
+            View firstPage = homePagerTrack.getChildAt(0);
+            if (firstPage instanceof ViewGroup) {
+                int index = 0;
+                ViewGroup pageGroup = (ViewGroup) firstPage;
+                for (int r = 0; r < pageGroup.getChildCount(); r++) {
+                    View row = pageGroup.getChildAt(r);
+                    if (!(row instanceof ViewGroup)) {
+                        continue;
+                    }
+                    ViewGroup rowGroup = (ViewGroup) row;
+                    for (int c = 0; c < rowGroup.getChildCount(); c++) {
+                        View cell = rowGroup.getChildAt(c);
+                        // les cases vides sont de simples View sans enfant
+                        if (cell instanceof ViewGroup
+                                && ((ViewGroup) cell).getChildCount() > 0) {
+                            reveal(cell, index);
+                        }
+                        index++;
+                    }
+                }
+            }
+        }
+    }
+
+    /** Petite entree en cascade : fondu + glissement, ressort amorti. */
+    private void reveal(View v, int index) {
+        v.setAlpha(0f);
+        v.setTranslationY(dp(16));
+        v.animate().alpha(1f).translationY(0f)
+                .setStartDelay(index * 16L)
+                .setDuration(420L)
+                .setInterpolator(Easing.SPRING_SOFT)
+                .start();
     }
 
     private View appCell(final AppEntry entry, int iconDp) {
