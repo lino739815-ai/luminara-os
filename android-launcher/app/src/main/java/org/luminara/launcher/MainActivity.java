@@ -1236,12 +1236,20 @@ public class MainActivity extends Activity {
         String q = librarySearch == null ? "" : librarySearch.getText().toString()
                 .trim().toLowerCase(Locale.FRENCH);
         List<AppEntry> src = new ArrayList<>();
-        for (AppEntry e : allApps) {
+        for (AppEntry e : libraryEntries()) {
             if (q.isEmpty() || e.label.toLowerCase(Locale.FRENCH).contains(q)) {
                 src.add(e);
             }
         }
         buildLibraryPages(src, false);
+    }
+
+    /** Apps Luminara (systeme) + apps installees : la bibliotheque complete. */
+    private List<AppEntry> libraryEntries() {
+        List<AppEntry> out = new ArrayList<>();
+        out.addAll(pinnedApps());
+        out.addAll(allApps);
+        return out;
     }
 
     private void buildLibraryPages(List<AppEntry> src, boolean withHeaders) {
@@ -2160,7 +2168,7 @@ public class MainActivity extends Activity {
                     allApps.clear();
                     allApps.addAll(result);
                     buildHomePages();
-                    buildLibraryPages(allApps, true);
+                    buildLibraryPages(libraryEntries(), true);
                 } catch (Throwable t) {
                     android.util.Log.e("Luminara", "construction de la grille", t);
                     CrashGuard.save(MainActivity.this, t);
