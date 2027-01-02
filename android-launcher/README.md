@@ -66,8 +66,27 @@ Trois couches, toutes exécutées par le framework Android :
 | Retour | retour prédictif du framework (`OnBackInvokedCallback`) |
 | Icônes arrondies « squircle » | `ViewOutlineProvider` + `Outline.setRoundRect` |
 
+### Ouverture / fermeture d'app : deux couches, dont une garantie
+
+C'est le point sensible, parce qu'Android 14+ peut ignorer les transitions de
+fenêtre d'une app selon la config du système (retour prédictif, transitions du
+shell).
+
+1. **Couche système** — `ActivityOptions.makeCustomAnimation()` (honoré à tous
+   les niveaux d'API, contrairement à `overrideActivityTransition()` qui ne
+   peut être imposé qu'à sa *propre* activité) : la fenêtre de l'app entre en
+   zoom 92 % → 100 % et l'accueil recule à 95 %.
+2. **Couche accueil (garantie)** — quel que soit le bon vouloir du système,
+   notre fenêtre anime **son propre contenu** : recul 96 % + fondu à
+   l'ouverture, puis ressort amorti au retour. Ce sont nos RenderNodes, donc
+   l'effet est toujours là, calé sur le Choreographer (120 Hz).
+
+Le retour depuis une app utilise en plus le **retour prédictif** du framework
+(`OnBackInvokedCallback`) : le geste est animé par le système, notre accueil
+finit sa course au ressort.
+
 Aucune librairie d'animation tierce, aucun Lottie, aucune vidéo : l'APK fait
-**~120 Ko de code** et tourne à la fréquence de l'écran (120 Hz sur le Pixel).
+**~111 Ko** et tourne à la fréquence de l'écran (120 Hz sur le Pixel).
 
 Le choix « animations natives » est exactement ce qui rend ce projet réaliste :
 on ne simule pas un spring physique en JavaScript, on demande au RenderThread
@@ -79,7 +98,7 @@ d'Android de le faire.
 
 ### Télécharger directement l'APK
 
-**[luminara-launcher.apk (v1.0.0)](https://github.com/lino739815-ai/luminara-os/releases/download/launcher-v1.0.0/luminara-launcher.apk)**
+**[luminara-launcher.apk (v1.0.1)](https://github.com/lino739815-ai/luminara-os/releases/download/launcher-v1.0.1/luminara-launcher.apk)**
 — ~110 Ko, signé avec la clé debug (installation par `adb`, ou en ouvrant le
 fichier sur le téléphone après avoir autorisé les sources inconnues).
 
