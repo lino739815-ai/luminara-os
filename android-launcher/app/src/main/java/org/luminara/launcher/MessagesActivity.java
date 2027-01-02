@@ -76,7 +76,13 @@ public class MessagesActivity extends LuminaraActivity {
 
         col.addView(Ui.spacer(this, 12));
         col.addView(Ui.primaryButton(this, "Ouvrir l'app Messages système", v -> {
-            try { startActivity(new Intent(Telephony.Intents.ACTION_SHOW_SMS_APP)); }
+            try {
+                String pkg = Telephony.Sms.getDefaultSmsPackage(this);
+                Intent i = new Intent(Intent.ACTION_MAIN);
+                if (pkg != null) i.setPackage(pkg);
+                i.addCategory(Intent.CATEGORY_LAUNCHER);
+                startActivity(i);
+            }
             catch (Exception e) {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("sms:"))); }
                 catch (Exception ignored) {}

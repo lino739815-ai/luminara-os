@@ -99,7 +99,7 @@ jobs:
             echo ""
             echo "### lignes d'erreur gradle"
             echo '```'
-            grep -naE "(error:|FAILED|What went wrong|Execution failed|Could not|Unable to|AAPT|error: cannot)" /tmp/launcher-build.log 2>/dev/null | head -n 60 || echo "(aucune)"
+            grep -naE -B2 -A6 "(error:|FAILED|What went wrong|Execution failed|Could not|Unable to|AAPT)" /tmp/launcher-build.log 2>/dev/null | head -n 220 || echo "(aucune)"
             echo '```'
             echo ""
             echo "### fin du log gradle (60 lignes)"

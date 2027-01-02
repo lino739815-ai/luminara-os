@@ -242,8 +242,8 @@ final class AppIcons {
                     // coeur
                     Path heart = new Path();
                     heart.moveTo(cx, cy + s*0.16f);
-                    heart.bezierCurveTo(cx - s*0.28f, cy - s*0.02f, cx - s*0.16f, cy - s*0.20f, cx, cy - s*0.06f);
-                    heart.bezierCurveTo(cx + s*0.16f, cy - s*0.20f, cx + s*0.28f, cy - s*0.02f, cx, cy + s*0.16f);
+                    heart.cubicTo(cx - s*0.28f, cy - s*0.02f, cx - s*0.16f, cy - s*0.20f, cx, cy - s*0.06f);
+                    heart.cubicTo(cx + s*0.16f, cy - s*0.20f, cx + s*0.28f, cy - s*0.02f, cx, cy + s*0.16f);
                     canvas.drawPath(heart, p);
                     break;
                 }

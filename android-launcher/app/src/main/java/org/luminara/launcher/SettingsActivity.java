@@ -205,7 +205,11 @@ public class SettingsActivity extends LuminaraActivity {
         sysCol.addView(Ui.divider(this));
         sysCol.addView(Ui.listRow(this, "Éteindre", "", v -> {
             try {
-                startActivity(new Intent(Intent.ACTION_REQUEST_SHUTDOWN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                // ACTION_REQUEST_SHUTDOWN n'est pas une API publique du SDK :
+                // on utilise donc l'action litterale du systeme.
+                Intent shut = new Intent("android.intent.action.REQUEST_SHUTDOWN");
+                shut.putExtra("android.intent.extra.REASON", "Luminara");
+                startActivity(shut.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Exception e) { toast("Extinction non autorisée sans privilèges"); }
         }));
         col.addView(sys);
