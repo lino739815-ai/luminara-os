@@ -1,9 +1,31 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!--
+      Theme iOS 27 / Liquid Glass : plein ecran, barres transparentes,
+      flou d'arriere-plan natif (BLUR_BEHIND) et animations de fenetres
+      natives du framework (style iOS : zoom + fondu, courbes systeme).
+    -->
     <style name="Theme.LuminaraLauncher" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
-        <item name="android:statusBarColor">@android:color/black</item>
-        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <!-- flou natif derriere les fenetres (API 31+) -->
+        <item name="android:windowBlurBehindEnabled">true</item>
+        <!-- animations natives de fenetres (ouverture / fermeture d'app) -->
+        <item name="android:windowAnimationStyle">@style/IosWindowAnimations</item>
+        <!-- ecran de demarrage natif (API 31+) -->
+        <item name="android:windowSplashScreenBackground">#0B0620</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
         <item name="android:fontFamily">sans</item>
+    </style>
+
+    <style name="IosWindowAnimations">
+        <item name="android:activityOpenEnterAnimation">@anim/ios_open_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/ios_open_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/ios_close_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/ios_close_exit</item>
     </style>
 </resources>

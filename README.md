@@ -60,18 +60,36 @@ Branche le câble USB : réseau NCM + DHCP (`192.168.237.1`) + **telnetd** → P
 ## Structure du dépôt
 
 ```
+android-launcher/         Luminara Launcher Android (APK, style iOS 27 Liquid Glass)
 flash_recovery.bat        Script Windows : flash OrangeFox sur vendor_boot (2 slots)
 gui-overlay/              Interface Luminara UI (shell.py) + session graphique
 rootfs-overlay/           Overlay rootfs de base (initramfs /init, inittab, udhcpd…)
 anykernel/anykernel.sh    Recette du zip : boot + vendor_kernel_boot + userdata
 scripts/                  build_rootfs.sh / build_kernel.sh / build_zip.sh / build_all.sh
-.github/workflows/build.yml  CI : rootfs GUI + kernel + zip + Release
-docs/                     INSTALL.md (installation), BUILD.md (compiler)
+.github/workflows/        CI : launcher APK (build-launcher.yml), rootfs/kernel/zip (build.yml)
+docs/                     INSTALL.md, BUILD.md, EVOLUTIONX-LUMINARA.md
 ```
 
-## Piste ROM Android — Evolution X + Luminara Launcher
+## Deuxième livrable : Luminara Launcher (APK Android, style iOS 27)
 
-En parallèle du système Linux ci-dessus, un sous-projet ROM Android se prépare : launcher Luminara pour Evolution X Android 16 (Pixel 9 Pro / caiman), compilé en APK par la CI et installable sur la ROM, puis intégré en priv-app dans une ROM compilée sur machine dédiée. Voir `android-launcher/`, `rom/` et `docs/EVOLUTIONX-LUMINARA.md`.
+Le sous-projet Android a été **simplifié** : plus de ROM à compiler, plus de
+système à maintenir. Le livrable est un **launcher APK autonome** qui copie le
+style iOS 27 « Liquid Glass » et utilise **les animations natives d'Android**
+(fenêtres, ressorts, flou RenderNode, retour prédictif). Il s'installe sur une
+**Evolution X Android 16** (Pixel 9 Pro `caiman`) ou n'importe quel appareil
+Android 12+, puis se choisit comme application d'accueil.
+
+- Accueil paginé, widget Aujourd'hui en verre, dock, barre d'état iOS ;
+- **App Library** (glisser vers le haut) avec recherche ;
+- **Centre de contrôle** (glisser vers le bas) : sliders luminosité/volume
+  réels, torche, Wi-Fi/Bluetooth/avion, rotation ;
+- écran de verrouillage de démonstration, menus d'app (appui long) ;
+- aucune dépendance externe, aucun asset bitmap : tout est dessiné nativement.
+
+Code : `android-launcher/` — doc d'installation et détails des animations :
+`android-launcher/README.md` et `docs/EVOLUTIONX-LUMINARA.md`. L'APK est
+compilé par la CI (workflow **Build Luminara Launcher**) et publié en artifact,
+ou en Release sur un tag `launcher-v*`.
 
 ## Build
 
