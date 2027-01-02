@@ -77,7 +77,17 @@ d'Android de le faire.
 
 ## 3. Compiler / installer
 
-### Depuis GitHub Actions (recommandé)
+### Télécharger directement l'APK
+
+**[luminara-launcher.apk (v1.0.0)](https://github.com/lino739815-ai/luminara-os/releases/download/launcher-v1.0.0/luminara-launcher.apk)**
+— ~110 Ko, signé avec la clé debug (installation par `adb`, ou en ouvrant le
+fichier sur le téléphone après avoir autorisé les sources inconnues).
+
+```bash
+adb install -r luminara-launcher.apk
+```
+
+### Depuis GitHub Actions (recommandé pour recompiler)
 Le workflow **Build Luminara Launcher** compile l'APK à chaque modification de
 `android-launcher/` :
 
