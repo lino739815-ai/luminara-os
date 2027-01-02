@@ -1076,6 +1076,36 @@ public class MainActivity extends Activity {
         out.add(new AppEntry("Santé", getPackageName(),
                 AppIcons.create(this, AppIcons.forId("health")),
                 new Intent(this, HealthActivity.class)));
+        out.add(new AppEntry("Navigateur", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("browser")),
+                new Intent(this, BrowserActivity.class)));
+        out.add(new AppEntry("Mail", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("mail")),
+                new Intent(this, MailActivity.class)));
+        out.add(new AppEntry("Rappels", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("reminders")),
+                new Intent(this, RemindersActivity.class)));
+        out.add(new AppEntry("Podcasts", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("podcasts")),
+                new Intent(this, PodcastsActivity.class)));
+        out.add(new AppEntry("Maison", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("home")),
+                new Intent(this, HomeActivity.class)));
+        out.add(new AppEntry("Boussole", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("compass")),
+                new Intent(this, CompassActivity.class)));
+        out.add(new AppEntry("Journal", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("journal")),
+                new Intent(this, JournalActivity.class)));
+        out.add(new AppEntry("Astuces", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("tips")),
+                new Intent(this, TipsActivity.class)));
+        out.add(new AppEntry("Raccourcis", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("shortcuts")),
+                new Intent(this, ShortcutsActivity.class)));
+        out.add(new AppEntry("Traduire", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("translate")),
+                new Intent(this, TranslateActivity.class)));
         return out;
     }
 
@@ -1095,8 +1125,9 @@ public class MainActivity extends Activity {
         AppEntry messages = new AppEntry("Messages", getPackageName(),
                 AppIcons.create(this, AppIcons.forId("messages")),
                 new Intent(this, MessagesActivity.class));
-        AppEntry browser = resolve(new Intent(Intent.ACTION_VIEW,
-                Uri.parse("https://duckduckgo.com")), "Navigateur", R.drawable.ic_cloud_sun, C_ACCENT);
+        AppEntry browser = new AppEntry("Navigateur", getPackageName(),
+                AppIcons.create(this, AppIcons.forId("browser")),
+                new Intent(this, BrowserActivity.class));
         AppEntry camera = new AppEntry("Appareil photo", getPackageName(),
                 AppIcons.create(this, AppIcons.forId("camera")),
                 new Intent(this, CameraActivity.class));

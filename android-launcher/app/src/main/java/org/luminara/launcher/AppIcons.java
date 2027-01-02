@@ -25,7 +25,8 @@ final class AppIcons {
     enum Kind {
         SETTINGS, PHONE, MESSAGES, PHOTOS, CLOCK, CALCULATOR, NOTES,
         WEATHER, MUSIC, CAMERA, FILES, STORE, WALLET, MAPS, HEALTH,
-        BROWSER, MAIL, GENERIC
+        BROWSER, MAIL, REMINDERS, PODCASTS, HOME, COMPASS, TIPS,
+        JOURNAL, SHORTCUTS, TRANSLATE, GENERIC
     }
 
     static final class Spec {
@@ -61,6 +62,14 @@ final class AppIcons {
             case "health":     return new Spec(Kind.HEALTH,     0xFFFF6482, 0xFFD0004B, "Santé");
             case "browser":    return new Spec(Kind.BROWSER,    0xFF64D2FF, 0xFF0A84FF, "Navigateur");
             case "mail":       return new Spec(Kind.MAIL,       0xFF64D2FF, 0xFF0A84FF, "Mail");
+            case "reminders":  return new Spec(Kind.REMINDERS,  0xFFFF453A, 0xFFB3261E, "Rappels");
+            case "podcasts":   return new Spec(Kind.PODCASTS,   0xFFBF5AF2, 0xFF7D2AE8, "Podcasts");
+            case "home":       return new Spec(Kind.HOME,       0xFFFF9F0A, 0xFFE07C00, "Maison");
+            case "compass":    return new Spec(Kind.COMPASS,    0xFF2C2C2E, 0xFF000000, "Boussole");
+            case "tips":       return new Spec(Kind.TIPS,       0xFF40C8E0, 0xFF0A84FF, "Astuces");
+            case "journal":    return new Spec(Kind.JOURNAL,    0xFFFF6482, 0xFFD0004B, "Journal");
+            case "shortcuts":  return new Spec(Kind.SHORTCUTS,  0xFF5E5CE6, 0xFF3A3A8C, "Raccourcis");
+            case "translate":  return new Spec(Kind.TRANSLATE,  0xFF0A84FF, 0xFF0040DD, "Traduire");
             default:           return new Spec(Kind.GENERIC,    0xFF5E5CE6, 0xFF2A1B5E, "App");
         }
     }
@@ -259,6 +268,85 @@ final class AppIcons {
                     canvas.drawPath(env, p);
                     line(canvas, p, cx - s*0.22f, cy - s*0.10f, cx, cy + s*0.04f);
                     line(canvas, p, cx + s*0.22f, cy - s*0.10f, cx, cy + s*0.04f);
+                    break;
+                }
+                case REMINDERS: {
+                    // liste a cocher
+                    dot(canvas, p, cx - s*0.20f, cy - s*0.14f, s*0.035f);
+                    line(canvas, p, cx - s*0.06f, cy - s*0.14f, cx + s*0.20f, cy - s*0.14f);
+                    dot(canvas, p, cx - s*0.20f, cy, s*0.035f);
+                    line(canvas, p, cx - s*0.06f, cy, cx + s*0.20f, cy);
+                    dot(canvas, p, cx - s*0.20f, cy + s*0.14f, s*0.035f);
+                    line(canvas, p, cx - s*0.06f, cy + s*0.14f, cx + s*0.20f, cy + s*0.14f);
+                    break;
+                }
+                case PODCASTS: {
+                    // micro
+                    canvas.drawRoundRect(new RectF(cx - s*0.07f, cy - s*0.20f, cx + s*0.07f, cy + s*0.04f),
+                            s*0.07f, s*0.07f, p);
+                    canvas.drawArc(new RectF(cx - s*0.15f, cy - s*0.06f, cx + s*0.15f, cy + s*0.16f),
+                            0, 180, false, p);
+                    line(canvas, p, cx, cy + s*0.14f, cx, cy + s*0.20f);
+                    break;
+                }
+                case HOME: {
+                    // maison
+                    Path roof = new Path();
+                    roof.moveTo(cx - s*0.22f, cy - s*0.02f);
+                    roof.lineTo(cx, cy - s*0.20f);
+                    roof.lineTo(cx + s*0.22f, cy - s*0.02f);
+                    canvas.drawPath(roof, p);
+                    canvas.drawRoundRect(new RectF(cx - s*0.15f, cy - s*0.02f, cx + s*0.15f, cy + s*0.20f),
+                            s*0.03f, s*0.03f, p);
+                    break;
+                }
+                case COMPASS: {
+                    canvas.drawCircle(cx, cy, s*0.21f, p);
+                    Path needle = new Path();
+                    needle.moveTo(cx, cy - s*0.15f);
+                    needle.lineTo(cx + s*0.07f, cy);
+                    needle.lineTo(cx, cy + s*0.15f);
+                    needle.lineTo(cx - s*0.07f, cy);
+                    needle.close();
+                    canvas.drawPath(needle, p);
+                    break;
+                }
+                case TIPS: {
+                    // ampoule
+                    canvas.drawCircle(cx, cy - s*0.06f, s*0.13f, p);
+                    line(canvas, p, cx - s*0.06f, cy + s*0.10f, cx + s*0.06f, cy + s*0.10f);
+                    line(canvas, p, cx - s*0.05f, cy + s*0.16f, cx + s*0.05f, cy + s*0.16f);
+                    line(canvas, p, cx - s*0.10f, cy - s*0.14f, cx + s*0.10f, cy - s*0.14f);
+                    break;
+                }
+                case JOURNAL: {
+                    // carnet
+                    canvas.drawRoundRect(new RectF(cx - s*0.16f, cy - s*0.20f, cx + s*0.16f, cy + s*0.20f),
+                            s*0.04f, s*0.04f, p);
+                    line(canvas, p, cx - s*0.06f, cy - s*0.08f, cx + s*0.08f, cy - s*0.08f);
+                    line(canvas, p, cx - s*0.06f, cy, cx + s*0.08f, cy);
+                    line(canvas, p, cx - s*0.06f, cy + s*0.08f, cx + s*0.02f, cy + s*0.08f);
+                    break;
+                }
+                case SHORTCUTS: {
+                    // eclairs
+                    Path bolt = new Path();
+                    bolt.moveTo(cx + s*0.06f, cy - s*0.20f);
+                    bolt.lineTo(cx - s*0.10f, cy + s*0.02f);
+                    bolt.lineTo(cx, cy + s*0.02f);
+                    bolt.lineTo(cx - s*0.06f, cy + s*0.20f);
+                    bolt.lineTo(cx + s*0.12f, cy - s*0.04f);
+                    bolt.lineTo(cx + s*0.02f, cy - s*0.04f);
+                    bolt.close();
+                    canvas.drawPath(bolt, p);
+                    break;
+                }
+                case TRANSLATE: {
+                    // deux bulles
+                    canvas.drawRoundRect(new RectF(cx - s*0.22f, cy - s*0.20f, cx + s*0.08f, cy + s*0.06f),
+                            s*0.06f, s*0.06f, p);
+                    canvas.drawRoundRect(new RectF(cx - s*0.08f, cy - s*0.04f, cx + s*0.22f, cy + s*0.20f),
+                            s*0.06f, s*0.06f, p);
                     break;
                 }
                 default: {

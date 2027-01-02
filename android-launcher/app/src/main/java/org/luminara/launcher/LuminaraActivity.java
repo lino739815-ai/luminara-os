@@ -26,10 +26,19 @@ abstract class LuminaraActivity extends Activity {
     protected FrameLayout root;
     protected LinearLayout content;
     protected AuroraWallpaper wallpaper;
+    protected FrameLayout bodyHost;
 
     protected abstract String title();
 
     protected abstract View buildContent();
+
+    /**
+     * true si le contenu doit occuper toute la place sous l'entete
+     * (navigateur WebView, carte, vue immersive…).
+     */
+    protected boolean fillsScreen() {
+        return false;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,16 +53,9 @@ abstract class LuminaraActivity extends Activity {
         root.addView(wallpaper, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        root.addView(scroll, new FrameLayout.LayoutParams(
+        LinearLayout columnRoot = Ui.column(this);
+        root.addView(columnRoot, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        content = Ui.column(this);
-        int pad = Ui.dp(this, 16);
-        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 28));
-        scroll.addView(content, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // entete
         LinearLayout header = Ui.row(this);
@@ -67,15 +69,39 @@ abstract class LuminaraActivity extends Activity {
         TextView t = Ui.text(this, title(), 28f, Ui.C_TEXT, Ui.TF_LIGHT, Typeface.NORMAL);
         t.setLetterSpacing(-0.02f);
         header.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        content.addView(header);
+        columnRoot.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        bodyHost = new FrameLayout(this);
+        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+
+        if (fillsScreen()) {
+            columnRoot.addView(bodyHost, bodyLp);
+        } else {
+            ScrollView scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            columnRoot.addView(scroll, bodyLp);
+
+            content = Ui.column(this);
+            int pad = Ui.dp(this, 16);
+            content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 28));
+            scroll.addView(content, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         View body = buildContent();
         if (body != null) {
-            content.addView(body);
+            if (fillsScreen()) {
+                bodyHost.addView(body, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            } else {
+                content.addView(body);
+            }
         }
 
         setContentView(root);
-        Easing.appearFrom(content, Ui.dp(this, 24));
+        Easing.appearFrom(fillsScreen() ? bodyHost : content, Ui.dp(this, 24));
     }
 
     private void setupWindow() {
