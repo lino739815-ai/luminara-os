@@ -32,11 +32,23 @@ public class BackdropView extends View {
         super(context);
         this.source = source;
         this.cornerRadiusPx = cornerPx;
-        this.effect = blurPx > 0f
-                ? RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-                : null;
+        RenderEffect created = null;
+        if (blurPx > 0f) {
+            try {
+                created = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP);
+            } catch (Throwable t) {
+                // certains GPU/ROM refusent le flou : on garde un verre teinte
+                android.util.Log.e("Luminara", "RenderEffect indisponible", t);
+                created = null;
+            }
+        }
+        this.effect = created;
         if (effect != null) {
-            setRenderEffect(effect);
+            try {
+                setRenderEffect(effect);
+            } catch (Throwable t) {
+                android.util.Log.e("Luminara", "setRenderEffect refuse", t);
+            }
         }
         setWillNotDraw(false);
     }
@@ -53,6 +65,14 @@ public class BackdropView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        try {
+            drawBackdrop(canvas);
+        } catch (Throwable t) {
+            android.util.Log.e("Luminara", "BackdropView.onDraw", t);
+        }
+    }
+
+    private void drawBackdrop(Canvas canvas) {
         if (source == null || getWidth() == 0 || getHeight() == 0) {
             return;
         }

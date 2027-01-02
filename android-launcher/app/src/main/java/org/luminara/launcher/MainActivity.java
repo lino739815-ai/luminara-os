@@ -8,6 +8,8 @@ import android.app.Dialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -50,11 +52,14 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -103,6 +108,7 @@ public class MainActivity extends Activity {
     private static final int GRID_ROWS = 5;
     private static final int LIB_ROWS = 5;
 
+    private static final String PREFS = "luminara";
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
@@ -165,6 +171,10 @@ public class MainActivity extends Activity {
     private final List<BackdropView> ccBackdrops = new ArrayList<>();
     private final List<BackdropView> libraryBackdrops = new ArrayList<>();
 
+    /** mode degrade : ni fond anime ni flou (diagnostic / appareils fragiles). */
+    private boolean safeMode = false;
+    private final List<String> stageErrors = new ArrayList<>();
+
     private float ccProgress = 0f;
     private float libProgress = 0f;
     private boolean torchOn = false;
@@ -181,8 +191,12 @@ public class MainActivity extends Activity {
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
-            updateClocks();
-            refreshToggleStates();
+            try {
+                updateClocks();
+                refreshToggleStates();
+            } catch (Throwable t) {
+                android.util.Log.e("Luminara", "ticker", t);
+            }
             ui.postDelayed(this, 15000L);
         }
     };
@@ -200,26 +214,215 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        cameraManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        setupWindow();
-        setContentView(buildRoot());
-        if (Build.VERSION.SDK_INT >= 33) {
-            // retour predictif : le framework anime le geste, on decide de l'action
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                    () -> handleBack());
+        CrashGuard.install(getApplicationContext());
+
+        // plantage recent ? on montre le rapport au lieu de replanter en boucle
+        String previous = CrashGuard.readRecent(this);
+        if (previous != null) {
+            showReportScreen(previous);
+            return;
         }
-        if (Build.VERSION.SDK_INT >= 34) {
-            // API moderne qui remplace overridePendingTransition : s'applique a
-            // l'ouverture de NOTRE fenetre (retour a l'accueil), compatible
-            // avec les transitions du systeme.
-            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN,
-                    R.anim.ios_open_enter, R.anim.ios_open_exit);
+        startUi();
+    }
+
+    /**
+     * Demarrage en etapes isolees : si une sous-partie casse (flou du GPU,
+     * fond anime, gestes, transitions...), le launcher s'ouvre quand meme et
+     * affiche ce qui a echoue au lieu de fermer brutalement.
+     */
+    private void startUi() {
+        try {
+            safeMode = getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .getBoolean("safe_mode", false);
+
+            stage("services", () -> {
+                cameraManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+                audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            });
+            stage("fenetre", this::setupWindow);
+            stage("interface", () -> setContentView(buildRoot()));
+
+            if (home == null) {
+                showReportScreen(joinErrors());
+                return;
+            }
+            stage("retour predictif", () -> {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                            () -> handleBack());
+                }
+            });
+            stage("transition", () -> {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    overrideActivityTransition(OVERRIDE_TRANSITION_OPEN,
+                            R.anim.ios_open_enter, R.anim.ios_open_exit);
+                }
+            });
+            stage("applications", this::loadApps);
+            stage("horloge", this::updateClocks);
+            ui.postDelayed(ticker, 15000L);
+
+            if (!stageErrors.isEmpty()) {
+                showStageBanner();
+            }
+        } catch (Throwable t) {
+            CrashGuard.save(this, t);
+            showReportScreen(report(t));
         }
-        loadApps();
-        updateClocks();
-        ui.postDelayed(ticker, 15000L);
+    }
+
+    // ------------------------------------------------------------------
+    // DEMARRAGE DEFENSIF + RAPPORT DE CRASH
+    // ------------------------------------------------------------------
+    private interface Stage {
+        void run() throws Throwable;
+    }
+
+    private void stage(String name, Stage body) {
+        try {
+            body.run();
+        } catch (Throwable t) {
+            android.util.Log.e("Luminara", "etape en echec : " + name, t);
+            stageErrors.add(name + " → " + t.getClass().getSimpleName()
+                    + (t.getMessage() == null ? "" : " : " + t.getMessage()));
+        }
+    }
+
+    private String joinErrors() {
+        StringBuilder sb = new StringBuilder("Etapes en echec :\n");
+        for (int i = 0; i < stageErrors.size(); i++) {
+            sb.append(" - ").append(stageErrors.get(i)).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private String report(Throwable t) {
+        StringWriter buffer = new StringWriter();
+        PrintWriter out = new PrintWriter(buffer);
+        if (!stageErrors.isEmpty()) {
+            out.println(joinErrors());
+        }
+        if (t != null) {
+            t.printStackTrace(out);
+        }
+        out.flush();
+        return buffer.toString();
+    }
+
+    /** Bandeau discret quand une etape a echoue mais que le launcher fonctionne. */
+    private void showStageBanner() {
+        try {
+            ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+            final String text = joinErrors();
+            TextView banner = text("⚠ " + stageErrors.get(0) + "  (appuyer pour copier)",
+                    11f, 0xFFFFD7D7, TF_MED, Typeface.NORMAL);
+            banner.setBackground(roundRect(0xE6400A16, dp(14), 0x66FF8A8A));
+            banner.setPadding(dp(14), dp(10), dp(14), dp(10));
+            banner.setOnClickListener(v -> copyReport(text));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, WRAP);
+            lp.gravity = Gravity.BOTTOM;
+            lp.setMargins(dp(10), 0, dp(10), dp(10) + insetBottom);
+            decor.addView(banner, lp);
+        } catch (Throwable ignored) {
+            // pas grave : c'est un simple bandeau
+        }
+    }
+
+    private void copyReport(String text) {
+        try {
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("rapport Luminara", text));
+                toast("Rapport copié dans le presse-papiers");
+            }
+        } catch (Throwable ignored) {
+            toast("Copie impossible");
+        }
+    }
+
+    /** Ecran de diagnostic : lisible, selectionnable, copiable. */
+    private void showReportScreen(String report) {
+        try {
+            ScrollView scroll = new ScrollView(this);
+            scroll.setBackgroundColor(0xFF0B0616);
+
+            LinearLayout column = column();
+            column.setPadding(dp(20), dp(30), dp(20), dp(28));
+            scroll.addView(column, new FrameLayout.LayoutParams(MATCH, WRAP));
+
+            column.addView(text("Luminara n'a pas pu démarrer",
+                    21f, 0xFFFF8A8A, TF_MED, Typeface.BOLD));
+            TextView hint = text("Appuie sur « Copier le rapport » et envoie le texte : il contient "
+                            + "la cause exacte. « Mode sans échec » désactive le fond animé et le flou.",
+                    13f, C_DIM, TF_REG, Typeface.NORMAL);
+            hint.setPadding(0, dp(10), 0, dp(16));
+            column.addView(hint);
+
+            TextView body = new TextView(this);
+            body.setText(report);
+            body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            body.setTypeface(Typeface.MONOSPACE);
+            body.setTextColor(0xFFDCD9EC);
+            body.setTextIsSelectable(true);
+            column.addView(body);
+
+            LinearLayout buttons = row();
+            buttons.setPadding(0, dp(18), 0, 0);
+            column.addView(buttons);
+            buttons.addView(reportButton("Copier le rapport", C_ACCENT, () -> copyReport(report)));
+            buttons.addView(reportButton("Mode sans échec", C_ORANGE, () -> {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putBoolean("safe_mode", true).apply();
+                CrashGuard.clear(this);
+                recreate();
+            }));
+            buttons.addView(reportButton("Réessayer", 0xFF3A2E5E, () -> {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putBoolean("safe_mode", false).apply();
+                CrashGuard.clear(this);
+                recreate();
+            }));
+
+            setContentView(scroll);
+        } catch (Throwable t) {
+            // dernier recours : texte brut
+            TextView fallback = text(report, 11f, 0xFFFFFFFF, Typeface.MONOSPACE, Typeface.NORMAL);
+            fallback.setTextIsSelectable(true);
+            setContentView(fallback);
+        }
+    }
+
+    private View reportButton(String label, int background, Runnable action) {
+        TextView button = text(label, 13f, C_TEXT, TF_MED, Typeface.BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(roundRect(background, dp(20), 0x33FFFFFF));
+        button.setPadding(dp(14), dp(12), dp(14), dp(12));
+        button.setClickable(true);
+        button.setOnClickListener(v -> {
+            try {
+                action.run();
+            } catch (Throwable ignored) {
+                // rien a faire de plus
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        lp.rightMargin = dp(8);
+        button.setLayoutParams(lp);
+        return button;
+    }
+
+    private LinearLayout column() {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        return column;
+    }
+
+    private LinearLayout row() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        return row;
     }
 
     @Override
@@ -234,14 +437,20 @@ public class MainActivity extends Activity {
         if (wallpaper != null) {
             wallpaper.startBreathing();
         }
-        IntentFilter f = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(batteryReceiver, f, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(batteryReceiver, f);
+        try {
+            IntentFilter f = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(batteryReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(batteryReceiver, f);
+            }
+        } catch (Throwable t) {
+            android.util.Log.e("Luminara", "batterie", t);
         }
-        updateClocks();
-        refreshToggleStates();
+        stage("rafraichissement", () -> {
+            updateClocks();
+            refreshToggleStates();
+        });
     }
 
     @Override
@@ -311,41 +520,68 @@ public class MainActivity extends Activity {
     // construction de l'arbre de vues
     // ==================================================================
     private View buildRoot() {
-        FrameLayout root = new FrameLayout(this);
+        final FrameLayout root = new FrameLayout(this);
 
-        wallpaper = new AuroraWallpaper(this);
-        root.addView(wallpaper, new FrameLayout.LayoutParams(MATCH, MATCH));
-
-        home = new HomeSurface(this);
-        root.addView(home, new FrameLayout.LayoutParams(MATCH, MATCH));
-
-        lockLayer = buildLockScreen();
-        root.addView(lockLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
-
-        libraryLayer = buildLibrary();
-        root.addView(libraryLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
-
-        ccLayer = buildControlCenter();
-        root.addView(ccLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
-
-        collectBackdrops(ccLayer, ccBackdrops);
-        collectBackdrops(libraryLayer, libraryBackdrops);
-
-        buildHomeContent();
-
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets bars = insets.getInsets(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            insetTop = bars.top;
-            insetBottom = bars.bottom;
-            applyInsets();
-            return WindowInsets.CONSUMED;
+        // fond : aurora animee, ou simple degrade en mode sans echec
+        stage("fond d'ecran", () -> {
+            if (safeMode) {
+                root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0xFF2A1D62, 0xFF1A1244, 0xFF0B0722}));
+                return;
+            }
+            wallpaper = new AuroraWallpaper(this);
+            root.addView(wallpaper, new FrameLayout.LayoutParams(MATCH, MATCH));
         });
+
+        stage("accueil", () -> {
+            home = new HomeSurface(this);
+            root.addView(home, new FrameLayout.LayoutParams(MATCH, MATCH));
+            buildHomeContent();
+        });
+
+        stage("verrouillage", () -> {
+            lockLayer = buildLockScreen();
+            root.addView(lockLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
+        });
+
+        stage("bibliotheque", () -> {
+            libraryLayer = buildLibrary();
+            root.addView(libraryLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
+            collectBackdrops(libraryLayer, libraryBackdrops);
+        });
+
+        stage("centre de controle", () -> {
+            ccLayer = buildControlCenter();
+            root.addView(ccLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
+            collectBackdrops(ccLayer, ccBackdrops);
+        });
+
+        stage("insets", () -> root.setOnApplyWindowInsetsListener((v, insets) -> {
+            try {
+                Insets bars = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                insetTop = bars.top;
+                insetBottom = bars.bottom;
+                applyInsets();
+            } catch (Throwable t) {
+                android.util.Log.e("Luminara", "insets", t);
+            }
+            return WindowInsets.CONSUMED;
+        }));
+
         root.requestApplyInsets();
         return root;
     }
 
     private void applyInsets() {
+        try {
+            applyInsetsUnsafe();
+        } catch (Throwable t) {
+            android.util.Log.e("Luminara", "applyInsets", t);
+        }
+    }
+
+    private void applyInsetsUnsafe() {
         if (statusRow != null) {
             statusRow.setPadding(dp(22), insetTop + dp(6), dp(22), 0);
         }
@@ -1454,37 +1690,69 @@ public class MainActivity extends Activity {
     }
 
     private void loadApps() {
-        final PackageManager pm = getPackageManager();
         new Thread(() -> {
+            // ATTENTION : une exception non rattrapee dans ce thread tue tout
+            // le process. Sur une custom ROM, une app cassee peut faire lever
+            // Resources$NotFoundException a loadLabel()/loadIcon() : chaque
+            // entree est donc isolee, et le thread entier est protege.
             List<AppEntry> list = new ArrayList<>();
-            Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-            List<ResolveInfo> infos = pm.queryIntentActivities(main, 0);
-            String self = getPackageName();
-            for (ResolveInfo info : infos) {
-                if (info.activityInfo == null || self.equals(info.activityInfo.packageName)) {
-                    continue;
+            try {
+                PackageManager pm = getPackageManager();
+                Intent main = new Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER);
+                List<ResolveInfo> infos = pm.queryIntentActivities(main, 0);
+                String self = getPackageName();
+                for (ResolveInfo info : infos) {
+                    try {
+                        if (info.activityInfo == null
+                                || self.equals(info.activityInfo.packageName)) {
+                            continue;
+                        }
+                        String label = null;
+                        try {
+                            CharSequence cs = info.loadLabel(pm);
+                            label = cs == null ? null : cs.toString().trim();
+                        } catch (Throwable ignored) {
+                            // libelle illisible : on prend le nom du paquet
+                        }
+                        if (label == null || label.isEmpty()) {
+                            label = info.activityInfo.packageName;
+                        }
+                        Drawable icon = null;
+                        try {
+                            icon = info.loadIcon(pm);
+                        } catch (Throwable ignored) {
+                            // icone illisible : on affichera une initiale
+                        }
+                        ComponentName cn = new ComponentName(
+                                info.activityInfo.packageName, info.activityInfo.name);
+                        Intent launch = new Intent(Intent.ACTION_MAIN)
+                                .addCategory(Intent.CATEGORY_LAUNCHER)
+                                .setComponent(cn)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                        list.add(new AppEntry(label, info.activityInfo.packageName, icon, launch));
+                    } catch (Throwable ignored) {
+                        // une app problematique ne doit pas casser la liste
+                    }
                 }
-                CharSequence cs = info.loadLabel(pm);
-                String label = cs == null ? "Application" : cs.toString().trim();
-                if (label.isEmpty()) {
-                    label = info.activityInfo.packageName;
-                }
-                ComponentName cn = new ComponentName(
-                        info.activityInfo.packageName, info.activityInfo.name);
-                Intent launch = new Intent(Intent.ACTION_MAIN)
-                        .addCategory(Intent.CATEGORY_LAUNCHER)
-                        .setComponent(cn)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                                | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                list.add(new AppEntry(label, info.activityInfo.packageName,
-                        info.loadIcon(pm), launch));
+                Collections.sort(list, (a, b) -> a.label.compareToIgnoreCase(b.label));
+            } catch (Throwable t) {
+                android.util.Log.e("Luminara", "chargement des applications", t);
+                CrashGuard.save(getApplicationContext(), t);
             }
-            Collections.sort(list, (a, b) -> a.label.compareToIgnoreCase(b.label));
+
+            final List<AppEntry> result = list;
             ui.post(() -> {
-                allApps.clear();
-                allApps.addAll(list);
-                buildHomePages();
-                buildLibraryPages(allApps, true);
+                try {
+                    allApps.clear();
+                    allApps.addAll(result);
+                    buildHomePages();
+                    buildLibraryPages(allApps, true);
+                } catch (Throwable t) {
+                    android.util.Log.e("Luminara", "construction de la grille", t);
+                    CrashGuard.save(MainActivity.this, t);
+                }
             });
         }, "luminara-apps").start();
     }
@@ -1882,6 +2150,14 @@ public class MainActivity extends Activity {
     // HORLOGE / BATTERIE
     // ==================================================================
     private void updateClocks() {
+        try {
+            updateClocksUnsafe();
+        } catch (Throwable t) {
+            android.util.Log.e("Luminara", "horloge", t);
+        }
+    }
+
+    private void updateClocksUnsafe() {
         Date now = new Date();
         String hhmm = new SimpleDateFormat("HH:mm", Locale.FRENCH).format(now);
         String dayName = new SimpleDateFormat("EEEE", Locale.FRENCH).format(now);
@@ -2148,7 +2424,7 @@ public class MainActivity extends Activity {
     // ==================================================================
     private FrameLayout glassBox(float radiusDp, int tint, float blurDp) {
         FrameLayout frame = new FrameLayout(this);
-        if (blurDp > 0f && wallpaper != null) {
+        if (blurDp > 0f && wallpaper != null && !safeMode) {
             // verre depoli : la scene du fond, floutee par le GPU, sous la teinte
             frame.addView(new BackdropView(this, wallpaper, dp(blurDp), dp(radiusDp)),
                     new FrameLayout.LayoutParams(MATCH, MATCH));
